@@ -1,16 +1,15 @@
-import { supabase } from '../config/supabaseClient.js';
-
-
 export const logout = async (req, res) => {
   try {
-    const { error } = await supabase.auth.signOut();
-
-    if (error) {
-      return res.status(400).json({
-        success: false,
-        message: error.message,
-        data: null
+    // Revoke only this session on Supabase (the old code never revoked anything)
+    const token = req.headers.authorization?.split(' ')[1];
+    try {
+      await fetch(`${process.env.SUPABASE_URL}/auth/v1/logout?scope=local`, {
+        method: 'POST',
+        headers: { apikey: process.env.SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(5000),
       });
+    } catch (err) {
+      console.error('Logout revoke failed (session discarded locally):', err.message);
     }
 
     return res.status(200).json({
