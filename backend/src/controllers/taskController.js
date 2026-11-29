@@ -14,10 +14,22 @@ const parseDue = (value) => {
 // GET /api/trips/:tripId/tasks
 export const getTasks = async (req, res) => {
   try {
-    const { data, error } = await req.supabase
+    const { status } = req.query;
+
+    if (status && !STATUSES.includes(status)) {
+      return sendError(res, 400, 'Invalid task status filter.');
+    }
+
+    let query = req.supabase
       .from('tasks').select('*')
       .eq('trip_id', req.params.tripId)
       .order('created_at', { ascending: true });
+
+    if (status) {
+      query = query.eq('status', status);
+    }
+
+    const { data, error } = await query;
     if (error) return sendError(res, 400, error.message);
     return sendOk(res, 200, 'Tasks retrieved successfully.', { tasks: data || [] });
   } catch (err) {
@@ -65,7 +77,7 @@ export const createTask = async (req, res) => {
   }
 };
 
-// PUT /api/trips/:tripId/tasks/:taskId
+// PUT & PATCH /api/trips/:tripId/tasks/:taskId
 export const updateTask = async (req, res) => {
   try {
     const { tripId, taskId } = req.params;
