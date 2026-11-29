@@ -1,4 +1,7 @@
-import { supabase } from '../config/supabaseClient.js';
+import {
+  createAuthenticatedClient,
+  supabase,
+} from '../config/supabaseClient.js';
 
 export const verifySession = async (req, res, next) => {
   try {
@@ -28,6 +31,7 @@ export const verifySession = async (req, res, next) => {
 
    
     req.user = user;
+    req.supabase = createAuthenticatedClient(token);
     next();
   } catch (err) {
     return res.status(500).json({
