@@ -135,6 +135,34 @@ Run:
 npm install
 ```
 
+## 11. Create a Trip
+
+`POST /api/trips` requires a valid Supabase access token:
+
+```http
+Authorization: Bearer <accessToken>
+Content-Type: application/json
+```
+
+Request body:
+
+```json
+{
+  "title": "Nuwara Trip",
+  "destination": "Nuwara, Sri Lanka",
+  "startDate": "2026-12-01",
+  "endDate": "2026-12-05",
+  "visibility": "private"
+}
+```
+
+`title` and `destination` are required. Dates use `YYYY-MM-DD` and can be
+omitted or set to `null`. `visibility` accepts `private` or `public` and
+defaults to `private`. The creator is added to the trip as its owner.
+
+On success, the endpoint responds with status `201` and returns the created
+trip and owner membership in `data.trip` and `data.membership`.
+
 ---
 
 **Setup complete!** You are ready to work on the Journiq backend locally.

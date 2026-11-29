@@ -1,350 +1,151 @@
-import { createClient } from "@supabase/supabase-js";
+import { sendError, sendOk, isUuid } from '../utils/http.js';
+import { canManage, getActiveMemberIds } from '../utils/tripAccess.js';
 
-const ALLOWED_STATUSES = ["pending", "in_progress", "completed"];
+const STATUSES = ['pending', 'in_progress', 'completed'];
 
-// User ගේ JWT token එක attach කරලා RLS policies වලට ගැළපෙන Supabase client එකක් හදාගැනීම
-const getAuthenticatedSupabase = (req) => {
-  const token = req.headers.authorization?.split(" ")[1];
-  return createClient(
-    process.env.SUPABASE_URL,
-    process.env.SUPABASE_ANON_KEY,
-    {
-      global: {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      },
-    }
-  );
+const parseDue = (value) => {
+  if (value === undefined) return { skip: true };
+  if (value === null || value === '') return { value: null };
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return { error: 'Invalid due date.' };
+  return { value: d.toISOString() };
 };
 
-// අදාළ Trip එකේ active member කෙනෙක්ද බලා membership_id එක ගැනීම
-const getActiveMembership = async (supabase, tripId, userId) => {
-  const { data, error } = await supabase
-    .from("trip_members")
-    .select("membership_id, role")
-    .eq("trip_id", tripId)
-    .eq("user_id", userId)
-    .is("left_at", null)
-    .maybeSingle();
-
-  if (error || !data) return null;
-  return data;
-};
-
-// assigned_to සඳහා membership_id හෝ user_id දුන්නොත් නිවැරදි membership_id එක සොයාගැනීම
-const resolveAssigneeMembershipId = async (supabase, tripId, assigneeId) => {
-  if (!assigneeId) return null;
-
-  const { data: byMembership } = await supabase
-    .from("trip_members")
-    .select("membership_id")
-    .eq("trip_id", tripId)
-    .eq("membership_id", assigneeId)
-    .is("left_at", null)
-    .maybeSingle();
-
-  if (byMembership) return byMembership.membership_id;
-
-  const { data: byUser } = await supabase
-    .from("trip_members")
-    .select("membership_id")
-    .eq("trip_id", tripId)
-    .eq("user_id", assigneeId)
-    .is("left_at", null)
-    .maybeSingle();
-
-  return byUser ? byUser.membership_id : undefined;
-};
-
-// 1. GET /api/trips/:tripId/tasks - අදාළ Trip එකේ tasks ඔක්කොම ගැනීම
-export const getTripTasks = async (req, res) => {
+// GET /api/trips/:tripId/tasks
+export const getTasks = async (req, res) => {
   try {
-    const { tripId } = req.params;
     const { status } = req.query;
 
-    if (status && !ALLOWED_STATUSES.includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: `Invalid status filter. Allowed values: ${ALLOWED_STATUSES.join(", ")}.`,
-        data: null,
-      });
+    if (status && !STATUSES.includes(status)) {
+      return sendError(res, 400, 'Invalid task status filter.');
     }
 
-    const supabase = getAuthenticatedSupabase(req);
-
-    let query = supabase
-      .from("tasks")
-      .select("*")
-      .eq("trip_id", tripId)
-      .order("created_at", { ascending: true });
+    let query = req.supabase
+      .from('tasks').select('*')
+      .eq('trip_id', req.params.tripId)
+      .order('created_at', { ascending: true });
 
     if (status) {
-      query = query.eq("status", status);
+      query = query.eq('status', status);
     }
 
     const { data, error } = await query;
-
-    if (error) {
-      return res.status(400).json({
-        success: false,
-        message: error.message,
-        data: null,
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: "Trip tasks fetched successfully.",
-      data,
-    });
+    if (error) return sendError(res, 400, error.message);
+    return sendOk(res, 200, 'Tasks retrieved successfully.', { tasks: data || [] });
   } catch (err) {
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error while fetching tasks.",
-      data: null,
-    });
+    console.error('Get tasks error:', err.message);
+    return sendError(res, 500, 'Failed to retrieve tasks.');
   }
 };
 
-// 2. POST /api/trips/:tripId/tasks - අලුත් Task එකක් නිර්මාණය කිරීම
+// POST /api/trips/:tripId/tasks
 export const createTask = async (req, res) => {
   try {
     const { tripId } = req.params;
-    const { title, description, status, assigned_to, due_date } = req.body;
+    const { title, description, assigned_to, due_date, status = 'pending' } = req.body;
 
-    if (!title || !title.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: "Task title is required.",
-        data: null,
-      });
+    if (typeof title !== 'string' || !title.trim()) return sendError(res, 400, 'Task title is required.');
+    if (title.trim().length > 200) return sendError(res, 400, 'Task title is too long (max 200 characters).');
+    if (!STATUSES.includes(status)) return sendError(res, 400, 'Invalid task status.');
+
+    const due = parseDue(due_date);
+    if (due.error) return sendError(res, 400, due.error);
+
+    if (assigned_to) {
+      const active = await getActiveMemberIds(req.supabase, tripId);
+      if (!active.has(assigned_to)) return sendError(res, 400, 'Assignee must be an active member of this trip.');
     }
 
-    if (status !== undefined && !ALLOWED_STATUSES.includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: `Invalid status. Allowed values: ${ALLOWED_STATUSES.join(", ")}.`,
-        data: null,
-      });
-    }
+    const { data, error } = await req.supabase
+      .from('tasks')
+      .insert({
+        trip_id: tripId,
+        title: title.trim(),
+        description: description?.trim() || null,
+        assigned_to: assigned_to || null,
+        due_date: due.skip ? null : due.value,
+        status,
+        created_by: req.membership.membership_id,
+      })
+      .select().single();
+    if (error) return sendError(res, 400, error.message);
 
-    const supabase = getAuthenticatedSupabase(req);
-
-    // RLS policy එකට අනුව creator ගේ membership_id එක ලබාගැනීම
-    const membership = await getActiveMembership(supabase, tripId, req.user.id);
-
-    if (!membership || !["owner", "editor"].includes(membership.role)) {
-      return res.status(403).json({
-        success: false,
-        message: "Access denied. Only active trip owners or editors can create tasks.",
-        data: null,
-      });
-    }
-
-    const resolvedAssignee = await resolveAssigneeMembershipId(
-      supabase,
-      tripId,
-      assigned_to
-    );
-
-    if (resolvedAssignee === undefined) {
-      return res.status(400).json({
-        success: false,
-        message: "Assigned user must be an active member of this trip.",
-        data: null,
-      });
-    }
-
-    const newTask = {
-      trip_id: tripId,
-      title: title.trim(),
-      description: description?.trim() || null,
-      status: status || "pending",
-      assigned_to: resolvedAssignee,
-      due_date: due_date || null,
-      created_by: membership.membership_id,
-    };
-
-    const { data, error } = await supabase
-      .from("tasks")
-      .insert([newTask])
-      .select()
-      .single();
-
-    if (error) {
-      return res.status(400).json({
-        success: false,
-        message: error.message,
-        data: null,
-      });
-    }
-
-    return res.status(201).json({
-      success: true,
-      message: "Task created successfully.",
-      data,
-    });
+    return sendOk(res, 201, 'Task created successfully.', { task: data });
   } catch (err) {
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error while creating task.",
-      data: null,
-    });
+    console.error('Create task error:', err.message);
+    return sendError(res, 500, 'Failed to create task.');
   }
 };
 
-// 3. PATCH /api/tasks/:taskId - Task එකක විස්තර හෝ Status (pending/in_progress/completed) update කිරීම
+// PUT & PATCH /api/trips/:tripId/tasks/:taskId
 export const updateTask = async (req, res) => {
   try {
-    const { taskId } = req.params;
-    const { title, description, status, assigned_to, due_date } = req.body;
-
-    const supabase = getAuthenticatedSupabase(req);
+    const { tripId, taskId } = req.params;
+    if (!isUuid(taskId)) return sendError(res, 400, 'Invalid task id.');
+    const { title, description, assigned_to, due_date, status } = req.body;
     const updates = {};
 
     if (title !== undefined) {
-      if (!title.trim()) {
-        return res.status(400).json({
-          success: false,
-          message: "Task title cannot be empty.",
-          data: null,
-        });
-      }
+      if (typeof title !== 'string' || !title.trim()) return sendError(res, 400, 'Task title cannot be empty.');
+      if (title.trim().length > 200) return sendError(res, 400, 'Task title is too long (max 200 characters).');
       updates.title = title.trim();
     }
     if (description !== undefined) updates.description = description?.trim() || null;
     if (status !== undefined) {
-      if (!ALLOWED_STATUSES.includes(status)) {
-        return res.status(400).json({
-          success: false,
-          message: `Invalid status. Allowed values: ${ALLOWED_STATUSES.join(", ")}.`,
-          data: null,
-        });
-      }
+      if (!STATUSES.includes(status)) return sendError(res, 400, 'Invalid task status.');
       updates.status = status;
     }
-    if (due_date !== undefined) updates.due_date = due_date || null;
+    const due = parseDue(due_date);
+    if (due.error) return sendError(res, 400, due.error);
+    if (!due.skip) updates.due_date = due.value;
 
     if (assigned_to !== undefined) {
-      if (!assigned_to) {
-        updates.assigned_to = null;
-      } else {
-        const { data: existingTask } = await supabase
-          .from("tasks")
-          .select("trip_id")
-          .eq("task_id", taskId)
-          .maybeSingle();
-
-        if (!existingTask) {
-          return res.status(404).json({
-            success: false,
-            message: "Task not found or you do not have permission to access it.",
-            data: null,
-          });
-        }
-
-        const resolvedAssignee = await resolveAssigneeMembershipId(
-          supabase,
-          existingTask.trip_id,
-          assigned_to
-        );
-
-        if (resolvedAssignee === undefined) {
-          return res.status(400).json({
-            success: false,
-            message: "Assigned user must be an active member of this trip.",
-            data: null,
-          });
-        }
-        updates.assigned_to = resolvedAssignee;
+      if (assigned_to) {
+        const active = await getActiveMemberIds(req.supabase, tripId);
+        if (!active.has(assigned_to)) return sendError(res, 400, 'Assignee must be an active member of this trip.');
       }
+      updates.assigned_to = assigned_to || null;
     }
 
-    if (Object.keys(updates).length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: "No valid fields provided for update.",
-        data: null,
-      });
-    }
+    if (Object.keys(updates).length === 0) return sendError(res, 400, 'No changes were provided.');
 
-    const { data, error } = await supabase
-      .from("tasks")
-      .update(updates)
-      .eq("task_id", taskId)
-      .select()
-      .maybeSingle();
+    const { data, error } = await req.supabase
+      .from('tasks').update(updates)
+      .eq('task_id', taskId).eq('trip_id', tripId)
+      .select().maybeSingle();
+    if (error) return sendError(res, 400, error.message);
+    if (!data) return sendError(res, 404, 'Task not found.');
 
-    if (error) {
-      return res.status(400).json({
-        success: false,
-        message: error.message,
-        data: null,
-      });
-    }
-
-    if (!data) {
-      return res.status(404).json({
-        success: false,
-        message: "Task not found or you do not have permission to update it.",
-        data: null,
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: "Task updated successfully.",
-      data,
-    });
+    return sendOk(res, 200, 'Task updated successfully.', { task: data });
   } catch (err) {
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error while updating task.",
-      data: null,
-    });
+    console.error('Update task error:', err.message);
+    return sendError(res, 500, 'Failed to update task.');
   }
 };
 
-// 4. DELETE /api/tasks/:taskId - Task එකක් delete කිරීම
+// DELETE /api/trips/:tripId/tasks/:taskId  (owner/editor or the task's creator)
 export const deleteTask = async (req, res) => {
   try {
-    const { taskId } = req.params;
-    const supabase = getAuthenticatedSupabase(req);
+    const { tripId, taskId } = req.params;
+    if (!isUuid(taskId)) return sendError(res, 400, 'Invalid task id.');
 
-    const { data, error } = await supabase
-      .from("tasks")
-      .delete()
-      .eq("task_id", taskId)
-      .select()
-      .maybeSingle();
+    const { data: task, error: findError } = await req.supabase
+      .from('tasks').select('task_id, created_by')
+      .eq('task_id', taskId).eq('trip_id', tripId).maybeSingle();
+    if (findError) return sendError(res, 400, findError.message);
+    if (!task) return sendError(res, 404, 'Task not found.');
 
-    if (error) {
-      return res.status(400).json({
-        success: false,
-        message: error.message,
-        data: null,
-      });
+    const isCreator = task.created_by === req.membership.membership_id;
+    if (!canManage(req.membership) && !isCreator) {
+      return sendError(res, 403, 'Only owners, editors or the task creator can delete this task.');
     }
 
-    if (!data) {
-      return res.status(404).json({
-        success: false,
-        message: "Task not found or you do not have permission to delete it.",
-        data: null,
-      });
-    }
+    const { error } = await req.supabase.from('tasks').delete().eq('task_id', taskId);
+    if (error) return sendError(res, 400, error.message);
 
-    return res.status(200).json({
-      success: true,
-      message: "Task deleted successfully.",
-      data,
-    });
+    return sendOk(res, 200, 'Task deleted successfully.');
   } catch (err) {
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error while deleting task.",
-      data: null,
-    });
+    console.error('Delete task error:', err.message);
+    return sendError(res, 500, 'Failed to delete task.');
   }
 };

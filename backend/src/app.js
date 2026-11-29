@@ -1,8 +1,12 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import authRoutes from "./routes/authRoutes.js";
-import taskRoutes from "./routes/taskRoutes.js";
+import authRoutes from './routes/authRoutes.js';
+import tripRoutes from './routes/tripRoutes.js';
+import taskRoutes from './routes/taskRoutes.js';
+import expenseRoutes from './routes/expenseRoutes.js';
+import stopRoutes from './routes/stopRoutes.js';
+import { tripInviteRouter, inviteRouter } from './routes/inviteRoutes.js';
 
 const app = express();
 
@@ -30,8 +34,34 @@ app.use(cors({
 }));
 
 app.use(express.json());
-app.use("/api/auth", authRoutes);
-app.use("/api", taskRoutes);
+
+// Health check: is the API up, and can it reach Supabase?
+app.get('/api/health', async (req, res) => {
+    try {
+        const r = await fetch(`${process.env.SUPABASE_URL}/auth/v1/health`, {
+            headers: { apikey: process.env.SUPABASE_ANON_KEY || '' },
+            signal: AbortSignal.timeout(5000),
+        });
+        return res.status(r.ok ? 200 : 502).json({
+            success: r.ok, api: 'running', supabase: r.ok ? 'reachable' : `responded with status ${r.status}`,
+        });
+    } catch (err) {
+        return res.status(503).json({
+            success: false, api: 'running', supabase: 'unreachable',
+            detail: err.cause?.code || err.message,
+            hint: 'The API is running but cannot reach Supabase. Check SUPABASE_URL, your internet/DNS, and that the Supabase project is not paused.',
+        });
+    }
+});
+
+app.use('/api/auth', authRoutes);
+// More specific trip sub-routes must come BEFORE the general /api/trips router
+app.use('/api/trips/:tripId/tasks', taskRoutes);          // task board (JRQ-14)
+app.use('/api/trips/:tripId/stops', stopRoutes);          // route pins (JRQ-11)
+app.use('/api/trips/:tripId/invites', tripInviteRouter);  // invite links (JRQ-10)
+app.use('/api/invites', inviteRouter);                    // open / join an invite link
+app.use('/api/trips/:tripId', expenseRoutes);             // expenses, balances, settlements
+app.use('/api/trips', tripRoutes);
 
 app.get("/", (req, res) => {
     res.status(200).json({
