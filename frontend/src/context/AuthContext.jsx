@@ -1,52 +1,71 @@
-import { createContext, useContext, useEffect, useState } from 'react'
-import { authApi } from '../services/api'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { authApi, registerSessionBridge } from '../services/api'
 
 const AuthContext = createContext(null)
 
 const STORAGE_KEY = 'journiq_session'
 
-export function AuthProvider({ children }) {
-  const [session, setSession] = useState(() => {
-    try {
-      const savedSession = sessionStorage.getItem(STORAGE_KEY)
-      return savedSession ? JSON.parse(savedSession) : null
-    } catch {
-      sessionStorage.removeItem(STORAGE_KEY)
-      return null
-    }
-  })
+const readStored = () => {
+  try {
+    const saved = sessionStorage.getItem(STORAGE_KEY)
+    return saved ? JSON.parse(saved) : null
+  } catch {
+    sessionStorage.removeItem(STORAGE_KEY)
+    return null
+  }
+}
 
+export function AuthProvider({ children }) {
+  const [session, setSession] = useState(readStored)
   const [isLoading, setIsLoading] = useState(true)
+  const sessionRef = useRef(session)
+
+  const store = useCallback((next) => {
+    sessionRef.current = next
+    if (next) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    else sessionStorage.removeItem(STORAGE_KEY)
+    setSession(next)
+  }, [])
+
+  // Lets api.js renew an expired access token and retry the request
+  useEffect(() => {
+    registerSessionBridge({
+      getRefreshToken: () => sessionRef.current?.refreshToken || null,
+      onRefreshed: (data) =>
+        store({
+          user: data.user || sessionRef.current?.user,
+          accessToken: data.accessToken,
+          refreshToken: data.refreshToken,
+        }),
+      onExpired: () => store(null),
+    })
+  }, [store])
 
   // Restore and verify the user's session when the app loads
   useEffect(() => {
     const restoreSession = async () => {
-      if (!session?.accessToken) {
+      const current = sessionRef.current
+      if (!current?.accessToken) {
         setIsLoading(false)
         return
       }
 
       try {
-        const result = await authApi.getSession(session.accessToken)
-
-        const updatedSession = {
-          ...session,
-          user: result.data.user,
-        }
-
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(updatedSession))
-        setSession(updatedSession)
+        // If the token has expired, api.js refreshes it automatically first
+        const result = await authApi.getSession(current.accessToken)
+        const latest = sessionRef.current || current // tokens may have been refreshed meanwhile
+        store({ ...latest, user: result.data.user })
       } catch (error) {
         console.error('Session restoration failed:', error)
-        sessionStorage.removeItem(STORAGE_KEY)
-        setSession(null)
+        // Only drop the session if the server rejects it (not when the backend is just offline)
+        if (error.status === 401 || error.status === 403) store(null)
       } finally {
         setIsLoading(false)
       }
     }
 
     restoreSession()
-  }, [])
+  }, [store])
 
   // Save the authenticated user's session
   const login = (authData) => {
@@ -55,21 +74,19 @@ export function AuthProvider({ children }) {
     if (!user || !accessToken) {
       throw new Error('Invalid login session.')
     }
-
-    const newSession = {
-      user,
-      accessToken,
-      refreshToken,
-    }
-
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(newSession))
-    setSession(newSession)
+    store({ user, accessToken, refreshToken })
   }
 
-  // Clear the local session
+  // Clear the local session and revoke it on the server (best effort)
   const logout = () => {
-    sessionStorage.removeItem(STORAGE_KEY)
-    setSession(null)
+    const token = sessionRef.current?.accessToken
+    if (token) authApi.logout(token).catch(() => {})
+    store(null)
+  }
+
+  // Used by the profile page after the name changes
+  const updateUser = (user) => {
+    if (sessionRef.current) store({ ...sessionRef.current, user })
   }
 
   const value = {
@@ -79,6 +96,7 @@ export function AuthProvider({ children }) {
     isLoading,
     login,
     logout,
+    updateUser,
   }
 
   return (

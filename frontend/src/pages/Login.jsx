@@ -1,6 +1,6 @@
 
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import AuthLayout from '../components/AuthLayout'
 import { useAuth } from '../context/AuthContext'
 import { authApi } from '../services/api'
@@ -8,6 +8,7 @@ import { authApi } from '../services/api'
 function Login() {
   const { login } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
 
   const [formData, setFormData] = useState({
     emailOrUsername: '',
@@ -55,7 +56,7 @@ function Login() {
 
       login(result.data)
 
-      navigate('/dashboard')
+      navigate(location.state?.from || '/dashboard', { replace: true })
     } catch (err) {
       setError(err.message || 'Login failed. Please try again.')
     } finally {
