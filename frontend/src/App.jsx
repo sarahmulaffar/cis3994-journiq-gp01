@@ -8,6 +8,7 @@ import CreateTrip from './pages/CreateTrip'
 import TripDetails from './pages/TripDetails'
 import JoinTrip from './pages/JoinTrip'
 import Profile from './pages/Profile'
+import Admin from './pages/Admin'
 
 import ProtectedRoute from './components/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
@@ -29,6 +30,7 @@ function App() {
             <Route path="/trips/:tripId" element={<TripDetails />} />
             <Route path="/join/:token" element={<JoinTrip />} />
             <Route path="/profile" element={<Profile />} />
+            <Route path="/admin" element={<Admin />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/login" replace />} />
