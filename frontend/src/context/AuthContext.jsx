@@ -22,8 +22,13 @@ export function AuthProvider({ children }) {
 
   const store = useCallback((next) => {
     sessionRef.current = next
-    if (next) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-    else sessionStorage.removeItem(STORAGE_KEY)
+
+    if (next) {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    } else {
+      sessionStorage.removeItem(STORAGE_KEY)
+    }
+
     setSession(next)
   }, [])
 
@@ -31,12 +36,14 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     registerSessionBridge({
       getRefreshToken: () => sessionRef.current?.refreshToken || null,
+
       onRefreshed: (data) =>
         store({
           user: data.user || sessionRef.current?.user,
           accessToken: data.accessToken,
           refreshToken: data.refreshToken,
         }),
+
       onExpired: () => store(null),
     })
   }, [store])
@@ -45,6 +52,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const restoreSession = async () => {
       const current = sessionRef.current
+
       if (!current?.accessToken) {
         setIsLoading(false)
         return
@@ -53,12 +61,20 @@ export function AuthProvider({ children }) {
       try {
         // If the token has expired, api.js refreshes it automatically first
         const result = await authApi.getSession(current.accessToken)
-        const latest = sessionRef.current || current // tokens may have been refreshed meanwhile
-        store({ ...latest, user: result.data.user })
+
+        const latest = sessionRef.current || current
+
+        store({
+          ...latest,
+          user: result.data.user,
+        })
       } catch (error) {
         console.error('Session restoration failed:', error)
-        // Only drop the session if the server rejects it (not when the backend is just offline)
-        if (error.status === 401 || error.status === 403) store(null)
+
+        // Only drop the session if the server rejects it
+        if (error.status === 401 || error.status === 403) {
+          store(null)
+        }
       } finally {
         setIsLoading(false)
       }
@@ -74,36 +90,68 @@ export function AuthProvider({ children }) {
     if (!user || !accessToken) {
       throw new Error('Invalid login session.')
     }
-    store({ user, accessToken, refreshToken })
 
-    // The login response has no admin flag: fetch the profile so the Admin button shows for admins
-    authApi.getSession(accessToken)
+    store({
+      user,
+      accessToken,
+      refreshToken,
+    })
+
+    // The login response has no admin flag:
+    // fetch the profile so the Admin button shows for admins
+    authApi
+      .getSession(accessToken)
       .then((result) => {
         const current = sessionRef.current
-        if (current?.accessToken === accessToken || current?.refreshToken === refreshToken) {
-          store({ ...current, user: { ...current.user, ...result.data.user } })
+
+        if (
+          current?.accessToken === accessToken ||
+          current?.refreshToken === refreshToken
+        ) {
+          store({
+            ...current,
+            user: {
+              ...current.user,
+              ...result.data.user,
+            },
+          })
         }
       })
       .catch(() => {})
   }
 
-  // Clear the local session and revoke it on the server (best effort)
+  // Clear the local session and revoke it on the server
+  // (best effort)
   const logout = () => {
     const token = sessionRef.current?.accessToken
-    if (token) authApi.logout(token).catch(() => {})
+
+    if (token) {
+      authApi.logout(token).catch(() => {})
+    }
+
     store(null)
   }
 
   // Used by the profile page after the name changes
+  // Keep fields such as is_admin and username
   const updateUser = (user) => {
-    // keep fields the login account does not have (is_admin, username)
-    if (sessionRef.current) store({ ...sessionRef.current, user: { ...sessionRef.current.user, ...user } })
+    if (sessionRef.current) {
+      store({
+        ...sessionRef.current,
+        user: {
+          ...sessionRef.current.user,
+          ...user,
+        },
+      })
+    }
   }
 
   const value = {
     user: session?.user || null,
     accessToken: session?.accessToken || null,
-    isAuthenticated: Boolean(session?.user && session?.accessToken),
+    isAuthenticated: Boolean(
+      session?.user && session?.accessToken
+    ),
     isLoading,
     login,
     logout,

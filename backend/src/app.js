@@ -46,12 +46,17 @@ app.get('/api/health', async (req, res) => {
             headers: { apikey: process.env.SUPABASE_ANON_KEY || '' },
             signal: AbortSignal.timeout(5000),
         });
+
         return res.status(r.ok ? 200 : 502).json({
-            success: r.ok, api: 'running', supabase: r.ok ? 'reachable' : `responded with status ${r.status}`,
+            success: r.ok,
+            api: 'running',
+            supabase: r.ok ? 'reachable' : `responded with status ${r.status}`,
         });
     } catch (err) {
         return res.status(503).json({
-            success: false, api: 'running', supabase: 'unreachable',
+            success: false,
+            api: 'running',
+            supabase: 'unreachable',
             detail: err.cause?.code || err.message,
             hint: 'The API is running but cannot reach Supabase. Check SUPABASE_URL, your internet/DNS, and that the Supabase project is not paused.',
         });
@@ -59,14 +64,15 @@ app.get('/api/health', async (req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+
 // More specific trip sub-routes must come BEFORE the general /api/trips router
-app.use('/api/trips/:tripId/tasks', taskRoutes);          // task board (JRQ-14)
-app.use('/api/trips/:tripId/documents', documentRoutes);  // trip documents (Create Trip screen)
-app.use('/api/trips/:tripId/stops', stopRoutes);          // route pins (JRQ-11)
-app.use('/api/trips/:tripId/invites', tripInviteRouter);  // invite links (JRQ-10)
-app.use('/api/invites', inviteRouter);                    // open / join an invite link
-app.use('/api/trips/:tripId', diagramRoutes);             // diagram-aligned reports, calendar sync, activity, expense flags
-app.use('/api/trips/:tripId', expenseRoutes);             // expenses, balances, settlements
+app.use('/api/trips/:tripId/tasks', taskRoutes);
+app.use('/api/trips/:tripId/documents', documentRoutes);
+app.use('/api/trips/:tripId/stops', stopRoutes);
+app.use('/api/trips/:tripId/invites', tripInviteRouter);
+app.use('/api/invites', inviteRouter);
+app.use('/api/trips/:tripId', diagramRoutes);
+app.use('/api/trips/:tripId', expenseRoutes);
 app.use('/api/trips', tripRoutes);
 app.use('/api/admin', adminRoutes);
 

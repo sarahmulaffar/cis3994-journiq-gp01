@@ -1,11 +1,15 @@
 export const logout = async (req, res) => {
   try {
-    // Revoke only this session on Supabase (the old code never revoked anything)
+    // Revoke only this session on Supabase
     const token = req.headers.authorization?.split(' ')[1];
+
     try {
       await fetch(`${process.env.SUPABASE_URL}/auth/v1/logout?scope=local`, {
         method: 'POST',
-        headers: { apikey: process.env.SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` },
+        headers: {
+          apikey: process.env.SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${token}`
+        },
         signal: AbortSignal.timeout(5000),
       });
     } catch (err) {
@@ -26,7 +30,6 @@ export const logout = async (req, res) => {
   }
 };
 
-
 export const getSessionUser = async (req, res) => {
   try {
     const { data: profile } = await req.supabase
@@ -39,10 +42,26 @@ export const getSessionUser = async (req, res) => {
       success: true,
       message: 'User session is active.',
       data: {
-        user: { ...req.user, ...(profile ? { is_admin: profile.is_admin, account_status: profile.account_status, full_name: profile.full_name, username: profile.username } : {}) }
+        user: {
+          ...req.user,
+          ...(profile
+            ? {
+                is_admin: profile.is_admin,
+                account_status: profile.account_status,
+                full_name: profile.full_name,
+                username: profile.username
+              }
+            : {})
+        }
       }
     });
   } catch (err) {
-    return res.status(200).json({ success: true, message: 'User session is active.', data: { user: req.user } });
+    return res.status(200).json({
+      success: true,
+      message: 'User session is active.',
+      data: {
+        user: req.user
+      }
+    });
   }
 };
