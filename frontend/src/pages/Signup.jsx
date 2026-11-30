@@ -12,8 +12,8 @@ function Signup() {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
-    contactNo: '',
     username: '',
+    contactNo: '',
     nic: '',
     password: '',
     confirmPassword: '',
@@ -26,9 +26,9 @@ function Signup() {
 
   const fields = [
     { name: 'name', label: 'Name', type: 'text' },
+    { name: 'username', label: 'Username', type: 'text' },
     { name: 'email', label: 'E-mail', type: 'email' },
     { name: 'contactNo', label: 'Contact No', type: 'tel' },
-    { name: 'username', label: 'Username', type: 'text' },
     { name: 'nic', label: 'NIC', type: 'text' },
     { name: 'password', label: 'Password', type: 'password' },
     { name: 'confirmPassword', label: 'Confirm Password', type: 'password' },
@@ -85,6 +85,7 @@ function Signup() {
     try {
       const result = await authApi.register({
         fullName: formData.name.trim(),
+        username: formData.username.trim(),
         email: formData.email.trim(),
         password: formData.password,
       })

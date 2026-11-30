@@ -1,17 +1,45 @@
 
+import { useEffect, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
+import { tripApi } from '../services/api'
 import { useNavigate } from 'react-router-dom'
 import journiqLogo from '../assets/journiq-logo.jpeg'
 
 function Dashboard() {
-  const { user, logout } = useAuth()
+  const { user, logout, accessToken } = useAuth()
   const navigate = useNavigate()
+  const [counts, setCounts] = useState({ active: 0, upcoming: 0, past: 0 })
+
+  // Real trip numbers for the overview cards
+  useEffect(() => {
+    const loadCounts = async () => {
+      try {
+        const result = await tripApi.getTrips(accessToken)
+        const today = new Date().toLocaleDateString('en-CA')
+        const next = { active: 0, upcoming: 0, past: 0 }
+        for (const trip of result.data?.trips || []) {
+          const start = trip.start_date
+          const end = trip.end_date || trip.start_date
+          if (!start) next.upcoming += 1 // still being planned
+          else if (end < today) next.past += 1
+          else if (start > today) next.upcoming += 1
+          else next.active += 1
+        }
+        setCounts(next)
+      } catch (err) {
+        console.error('Failed to load trip counts:', err)
+      }
+    }
+    if (accessToken) loadCounts()
+  }, [accessToken])
 
   const handleLogout = () => {
     logout()
     navigate('/login', { replace: true })
   }
-
+  const handleTrips = () => {
+  navigate('/trips')
+}
   const displayName =
   user?.user_metadata?.full_name ||
   user?.full_name ||
@@ -49,13 +77,21 @@ function Dashboard() {
             <p className="text-sm text-sky-200">Logged in as</p>
             <p className="mt-1 break-words font-medium">{displayName}</p>
           </div>
-
-          <button
-            onClick={handleLogout}
-            className="w-full rounded-xl border border-white/30 px-5 py-3 text-left text-sm transition hover:bg-white/10"
-          >
-            ↪ Log Out
-          </button>
+<button
+    onClick={handleTrips}
+    className="w-full rounded-xl bg-white px-5 py-3 text-left font-medium text-[#173653] transition hover:bg-sky-100"
+>
+    ✈ My Trips
+</button>
+<button
+    onClick={() => navigate('/profile')}
+    className="mt-3 w-full rounded-xl border border-white/30 px-5 py-3 text-left font-medium text-white transition hover:bg-white/10"
+>
+    👤 My Profile
+</button>
+{user?.is_admin && (
+  <button onClick={() => navigate('/admin')} className="mt-3 w-full rounded-xl border border-white/30 px-5 py-3 text-left font-medium text-white transition hover:bg-white/10">🛡 Admin Panel</button>
+)}
         </div>
       </aside>
 
@@ -127,7 +163,7 @@ function Dashboard() {
                   ✈
                 </div>
                 <p className="text-sm text-slate-500">Active Trips</p>
-                <h3 className="mt-2 text-3xl font-bold">0</h3>
+                <h3 className="mt-2 text-3xl font-bold">{counts.active}</h3>
                 <p className="mt-2 text-xs text-slate-400">
                   Your ongoing journeys
                 </p>
@@ -138,7 +174,7 @@ function Dashboard() {
                   📅
                 </div>
                 <p className="text-sm text-slate-500">Future Trips</p>
-                <h3 className="mt-2 text-3xl font-bold">0</h3>
+                <h3 className="mt-2 text-3xl font-bold">{counts.upcoming}</h3>
                 <p className="mt-2 text-xs text-slate-400">
                   Adventures coming up
                 </p>
@@ -149,7 +185,7 @@ function Dashboard() {
                   📷
                 </div>
                 <p className="text-sm text-slate-500">Travel Memories</p>
-                <h3 className="mt-2 text-3xl font-bold">0</h3>
+                <h3 className="mt-2 text-3xl font-bold">{counts.past}</h3>
                 <p className="mt-2 text-xs text-slate-400">
                   Moments to remember
                 </p>
