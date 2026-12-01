@@ -82,7 +82,9 @@ r0 = await call('GET', '/api/trips', 'tokenA');
 t('list trips works', r0.status === 200, JSON.stringify(r0));
 
 console.log('JRQ-8 duplicate email + validation');
-let r = await call('POST', '/api/auth/register', null, { fullName: 'Asheni Fernando', email: 'dup@x.lk', password: 'password1' });
+let r = await call('POST', '/api/auth/register', null);
+t('missing registration body -> 400', r.status === 400, JSON.stringify(r));
+r = await call('POST', '/api/auth/register', null, { fullName: 'Asheni Fernando', email: 'dup@x.lk', password: 'password1' });
 t('hidden duplicate (no identities) -> 409', r.status === 409, JSON.stringify(r));
 r = await call('POST', '/api/auth/register', null, { fullName: 'Asheni Fernando', email: 'dup2@x.lk', password: 'password1' });
 t('explicit "already registered" -> 409', r.status === 409, JSON.stringify(r));
@@ -102,6 +104,10 @@ r = await call('PATCH', '/api/auth/profile', 'tokenA', { fullName: "  Asheni   O
 t('valid name saved + cleaned', r.status === 200 && r.data.user.user_metadata.full_name === "Asheni O'Neil-Fernando", JSON.stringify(r));
 r = await call('PATCH', '/api/auth/profile', 'tokenA', { fullName: '<script>' });
 t('symbols rejected -> 400', r.status === 400);
+r = await call('PATCH', '/api/auth/profile', 'tokenA');
+t('missing profile body -> 400', r.status === 400, JSON.stringify(r));
+r = await call('PATCH', '/api/auth/profile', 'tokenA', { fullName: 'A'.repeat(101) });
+t('overlong profile name -> 400', r.status === 400, JSON.stringify(r));
 r = await call('PATCH', '/api/auth/profile', 'tokenA', { fullName: 'Asheni F', is_admin: true });
 t('extra field (is_admin) rejected -> 400', r.status === 400, JSON.stringify(r));
 r = await call('PATCH', '/api/auth/profile', null, { fullName: 'Asheni F' });
