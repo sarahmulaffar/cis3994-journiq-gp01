@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { stopApi } from '../services/api'
-import { geocodeAddress, hasMapsKey } from '../services/googleMaps'
+import { geocodeAddress } from '../services/googleMaps'
 import usePolling from '../hooks/usePolling'
 import useRealtimeRefresh from '../hooks/useRealtimeRefresh'
 import RouteMap from './RouteMap'
@@ -124,8 +124,7 @@ function RoutePanel({ tripId, canManage }) {
             />
             <button
               type="submit"
-              disabled={isAdding || !hasMapsKey}
-              title={hasMapsKey ? '' : 'A Google Maps key is needed to pin stops'}
+              disabled={isAdding}
               className="shrink-0 rounded-xl bg-[#102d4e] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1b466d] disabled:opacity-60"
             >
               {isAdding ? 'Finding…' : '+ Pin stop'}

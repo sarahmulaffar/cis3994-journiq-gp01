@@ -64,11 +64,6 @@ function Login() {
     }
   }
 
-  const handleForgotPassword = () => {
-    setError('')
-    setSuccess('Password recovery is not available yet.')
-  }
-
   return (
     <AuthLayout
       title="Welcome to Journiq!"
@@ -129,13 +124,12 @@ function Login() {
         </div>
 
         <div className="text-right">
-          <button
-            type="button"
-            onClick={handleForgotPassword}
+          <Link
+            to="/forgot-password"
             className="text-sm font-medium text-[#315d80] hover:underline"
           >
             Forgot password?
-          </button>
+          </Link>
         </div>
 
         {error && (
