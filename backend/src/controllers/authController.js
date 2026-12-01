@@ -19,7 +19,7 @@ const DUPLICATE_EMAIL = "An account with this email already exists. Please log i
 // POST /api/auth/register
 export const register = async (req, res) => {
   try {
-    const { fullName, username, email, password } = req.body;
+    const { fullName, username, email, password } = req.body || {};
 
     if (!fullName || !email || !password) {
       return fail(res, 400, "Full name, email, and password are required.");
