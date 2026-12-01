@@ -9,6 +9,47 @@ import { logAudit } from './diagramController.js';
 const CATEGORIES = ['food', 'transport', 'accommodation', 'activities', 'shopping', 'other'];
 const MAX_AMOUNT = 99999999.99;
 
+// PostgREST says "Could not find the function ... in the schema cache" (code PGRST202)
+// when the SQL function was never installed or the API cache has not been reloaded.
+const isMissingFunction = (err) =>
+  err?.code === 'PGRST202' ||
+  err?.code === '42883' ||
+  /could not find the function|schema cache/i.test(err?.message || '');
+
+// Same result as the create_expense_with_splits() SQL function, done in two steps.
+// If the splits fail, the expense row is removed again so no half-saved expense is left.
+async function insertExpenseWithSplits(supabase, { tripId, payerId, amount, description, category, date, splits }) {
+  const { data: row, error } = await supabase
+    .from('expenses')
+    .insert({
+      trip_id: tripId,
+      payer_id: payerId,
+      amount,
+      description,
+      category,
+      expense_date: date || new Date().toISOString(),
+    })
+    .select('expense_id')
+    .single();
+
+  if (error) return { error };
+
+  const { error: splitError } = await supabase
+    .from('expense_splits')
+    .insert(splits.map((s) => ({
+      expense_id: row.expense_id,
+      member_id: s.member_id,
+      share_amount: s.share_amount,
+    })));
+
+  if (splitError) {
+    await supabase.from('expenses').delete().eq('expense_id', row.expense_id);
+    return { error: splitError };
+  }
+
+  return { data: row.expense_id };
+}
+
 // GET /api/trips/:tripId/expenses
 export const getExpenses = async (req, res) => {
   try {
@@ -136,8 +177,15 @@ export const createExpense = async (req, res) => {
       );
     }
 
-    // Atomic insert (expense + splits) through the database function
-    const { data: expenseId, error } = await req.supabase.rpc(
+    const splitRows = shares
+      .filter((s) => s.cents > 0)
+      .map((s) => ({
+        member_id: s.member_id,
+        share_amount: fromCents(s.cents),
+      }));
+
+    // Preferred: atomic insert (expense + splits) through the database function
+    let { data: expenseId, error } = await req.supabase.rpc(
       'create_expense_with_splits',
       {
         p_trip_id: tripId,
@@ -146,14 +194,25 @@ export const createExpense = async (req, res) => {
         p_description: description.trim(),
         p_category: category,
         p_expense_date: date,
-        p_splits: shares
-          .filter((s) => s.cents > 0)
-          .map((s) => ({
-            member_id: s.member_id,
-            share_amount: fromCents(s.cents),
-          })),
+        p_splits: splitRows,
       }
     );
+
+    // The function is not installed / not in the API cache yet: save it directly instead,
+    // so logging an expense keeps working. (Run supabase/migrations/20261201_expense_function_fix.sql
+    // to install the function.)
+    if (error && isMissingFunction(error)) {
+      console.warn('create_expense_with_splits() not found - using direct insert fallback.');
+      ({ data: expenseId, error } = await insertExpenseWithSplits(req.supabase, {
+        tripId,
+        payerId,
+        amount: fromCents(totalCents),
+        description: description.trim(),
+        category,
+        date,
+        splits: splitRows,
+      }));
+    }
 
     if (error) {
       console.error('Create expense error:', error.message);

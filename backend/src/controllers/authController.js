@@ -1,4 +1,4 @@
-import { createAuthClient } from "../config/supabaseClient.js";
+import { createAuthClient, createAuthenticatedClient } from "../config/supabaseClient.js";
 import { isValidEmail, validateFullName } from "../utils/validators.js";
 
 const fail = (res, status, message) =>
@@ -141,6 +141,22 @@ export const login = async (req, res) => {
       }
 
       return fail(res, 401, "Invalid email or password.");
+    }
+
+    // Suspended / deactivated accounts (set by an admin) cannot log in
+    const { data: profile } = await createAuthenticatedClient(data.session.access_token)
+      .from("users")
+      .select("account_status")
+      .eq("user_id", data.user.id)
+      .maybeSingle();
+    if (profile && profile.account_status && profile.account_status !== "active") {
+      return fail(
+        res,
+        403,
+        profile.account_status === "suspended"
+          ? "This account has been suspended. Contact a Journiq administrator."
+          : "This account has been deactivated. Contact a Journiq administrator."
+      );
     }
 
     return res.status(200).json({
@@ -295,5 +311,158 @@ export const updateProfile = async (req, res) => {
       500,
       "An unexpected error occurred while updating your profile."
     );
+  }
+};
+
+// ---------------------------------------------------------------------
+// Module 1: password recovery, change password, trip history
+// ---------------------------------------------------------------------
+
+const MIN_PASSWORD = 8;
+
+const passwordProblem = (p) =>
+  typeof p !== "string" || p.length < MIN_PASSWORD
+    ? `Password must be at least ${MIN_PASSWORD} characters.`
+    : p.length > 72
+      ? "Password must be 72 characters or fewer."
+      : "";
+
+// Sets a new password for whoever owns `accessToken` (GoTrue: PUT /auth/v1/user)
+async function setPasswordWithToken(accessToken, password) {
+  const response = await fetch(`${process.env.SUPABASE_URL}/auth/v1/user`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: process.env.SUPABASE_ANON_KEY || "",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ password }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const body = await response.json().catch(() => ({}));
+  return { ok: response.ok, status: response.status, message: body.msg || body.message || body.error_description || "" };
+}
+
+// POST /api/auth/forgot-password   body: { email }
+// Always answers the same way so nobody can probe which emails have accounts.
+export const forgotPassword = async (req, res) => {
+  try {
+    const { email } = req.body;
+    if (!isValidEmail(email)) return fail(res, 400, "Please provide a valid email address.");
+
+    const redirectTo = `${process.env.CLIENT_URL || "http://localhost:5173"}/reset-password`;
+    const { error } = await createAuthClient().auth.resetPasswordForEmail(
+      email.trim().toLowerCase(),
+      { redirectTo }
+    );
+
+    if (error) {
+      console.error("Forgot password error:", error.message);
+      if (isNetworkError(error)) return fail(res, 503, SERVICE_DOWN);
+      if (error.status === 429) {
+        return fail(res, 429, "Too many requests. Please wait a minute and try again.");
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "If an account exists for that email, a password reset link has been sent.",
+      data: null,
+    });
+  } catch (err) {
+    console.error("Forgot password error:", err.message);
+    return fail(res, 500, "Could not start password recovery.");
+  }
+};
+
+// POST /api/auth/reset-password   body: { accessToken, password }
+// accessToken comes from the recovery link in the email.
+export const resetPassword = async (req, res) => {
+  try {
+    const { accessToken, password } = req.body;
+    if (!accessToken || typeof accessToken !== "string") {
+      return fail(res, 400, "This reset link is invalid. Request a new one.");
+    }
+    const problem = passwordProblem(password);
+    if (problem) return fail(res, 400, problem);
+
+    const result = await setPasswordWithToken(accessToken, password);
+    if (!result.ok) {
+      if (result.status === 401 || result.status === 403) {
+        return fail(res, 401, "This reset link has expired. Request a new one.");
+      }
+      return fail(res, 400, result.message || "Could not reset the password.");
+    }
+
+    return res.status(200).json({ success: true, message: "Password updated. You can now log in.", data: null });
+  } catch (err) {
+    console.error("Reset password error:", err.message);
+    return fail(res, 500, "Could not reset the password.");
+  }
+};
+
+// POST /api/auth/change-password   (logged in)   body: { currentPassword, newPassword }
+export const changePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (!currentPassword) return fail(res, 400, "Enter your current password.");
+    const problem = passwordProblem(newPassword);
+    if (problem) return fail(res, 400, problem);
+    if (newPassword === currentPassword) {
+      return fail(res, 400, "The new password must be different from the current one.");
+    }
+
+    // Prove the person knows the current password
+    const { error: signInError } = await createAuthClient().auth.signInWithPassword({
+      email: req.user.email,
+      password: currentPassword,
+    });
+    if (signInError) {
+      if (isNetworkError(signInError)) return fail(res, 503, SERVICE_DOWN);
+      return fail(res, 400, "Your current password is incorrect.");
+    }
+
+    const token = req.headers.authorization.split(" ")[1];
+    const result = await setPasswordWithToken(token, newPassword);
+    if (!result.ok) return fail(res, 400, result.message || "Could not change the password.");
+
+    return res.status(200).json({ success: true, message: "Password changed.", data: null });
+  } catch (err) {
+    console.error("Change password error:", err.message);
+    return fail(res, 500, "Could not change the password.");
+  }
+};
+
+// GET /api/auth/trip-history   -> every trip the user has been part of
+export const getTripHistory = async (req, res) => {
+  try {
+    const { data, error } = await createAuthenticatedClient(
+      req.headers.authorization.split(" ")[1]
+    )
+      .from("trip_members")
+      .select("role, joined_at, left_at, trips(trip_id, title, destination, start_date, end_date)")
+      .eq("user_id", req.user.id)
+      .order("joined_at", { ascending: false });
+
+    if (error) return fail(res, 400, error.message);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const trips = (data || [])
+      .filter((m) => m.trips)
+      .map((m) => {
+        const t = m.trips;
+        const end = t.end_date || t.start_date;
+        const status = m.left_at
+          ? "left"
+          : !t.start_date ? "planning"
+          : end < today ? "completed"
+          : t.start_date > today ? "upcoming" : "ongoing";
+        return { ...t, role: m.role, joined_at: m.joined_at, left_at: m.left_at, status };
+      });
+
+    return res.status(200).json({ success: true, message: "Trip history retrieved.", data: { trips } });
+  } catch (err) {
+    console.error("Trip history error:", err.message);
+    return fail(res, 500, "Could not load your trip history.");
   }
 };

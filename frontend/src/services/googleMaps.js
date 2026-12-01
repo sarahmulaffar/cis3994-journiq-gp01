@@ -10,6 +10,10 @@ const KEY = /^AIza[0-9A-Za-z_-]{30,}$/.test(RAW_KEY) ? RAW_KEY : ''
 
 export const hasMapsKey = Boolean(KEY)
 
+// Place search always works: with a Google key it uses Google's Geocoder, without one it
+// falls back to OpenStreetMap's free Nominatim search.
+export const canGeocode = true
+
 export const mapsKeyProblem =
   RAW_KEY && !KEY
     ? 'The Google Maps key in frontend/.env is still a placeholder. Paste your real key (it starts with "AIza") or leave the value empty.'
@@ -54,8 +58,32 @@ export function loadGoogleMaps() {
   return loader
 }
 
+// Free OpenStreetMap search used when there is no Google Maps key
+async function geocodeWithNominatim(address) {
+  let response
+  try {
+    response = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(address)}`,
+      { headers: { Accept: 'application/json' } }
+    )
+  } catch (err) {
+    throw new Error('Could not reach the place search. Check your internet connection.', { cause: err })
+  }
+  if (!response.ok) throw new Error('The place search is busy right now. Try again in a moment.')
+  const results = await response.json().catch(() => [])
+  const best = results?.[0]
+  if (!best) throw new Error('Could not find that place on the map.')
+  return {
+    lat: Number(best.lat),
+    lng: Number(best.lon),
+    placeId: best.osm_id ? `osm:${best.osm_type || 'x'}:${best.osm_id}` : null,
+    formattedAddress: best.display_name,
+  }
+}
+
 // Turn "Ella, Sri Lanka" into coordinates
 export async function geocodeAddress(address) {
+  if (!KEY) return geocodeWithNominatim(address)
   try {
     const maps = await loadGoogleMaps()
     const { Geocoder } = await maps.importLibrary('geocoding')

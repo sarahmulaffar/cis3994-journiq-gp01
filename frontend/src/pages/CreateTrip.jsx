@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { tripApi, stopApi, documentApi } from '../services/api'
-import { geocodeAddress, hasMapsKey } from '../services/googleMaps'
+import { geocodeAddress, canGeocode } from '../services/googleMaps'
 import {
   DOC_ACCEPT,
   MAX_DOC_BYTES,
@@ -129,7 +129,7 @@ function CreateTrip() {
         payload.cover_image = coverImage
       }
 
-      if (hasMapsKey) {
+      if (canGeocode) {
         try {
           const place = await geocodeAddress(
             destination.trim()
@@ -157,7 +157,7 @@ function CreateTrip() {
       for (const name of places
         .map((p) => p.trim())
         .filter(Boolean)) {
-        if (!hasMapsKey) {
+        if (!canGeocode) {
           problems.push(
             `"${name}" was not added: add a Google Maps key to place stops on the map.`
           )
