@@ -11,6 +11,7 @@ router.get('/', getStops);
 router.post('/', createStop);
 router.put('/', reorderStops);
 router.put('/:stopId', updateStop);
+router.patch('/:stopId', updateStop);
 router.delete('/:stopId', deleteStop);
 
 export default router;
