@@ -7,9 +7,11 @@ import TripSidebar from '../components/TripSidebar'
 import TripOverview from '../components/TripOverview'
 import TasksBoard from '../components/TasksBoard'
 import ExpensesPanel from '../components/ExpensesPanel'
+import ChatPanel from '../components/ChatPanel'
+import TripDocuments from '../components/TripDocuments'
 import RoutePanel from '../components/RoutePanel'
 
-const TITLES = { overview: 'Trip overview', route: 'Route & map pins', tasks: 'Task board', expenses: 'Expenses & settlement' }
+const TITLES = { overview: 'Trip overview', route: 'Route & map pins', tasks: 'Task board', expenses: 'Expenses & settlement', chat: 'Group chat', documents: 'Documents' }
 
 function TripDetails() {
   const { tripId } = useParams()
@@ -80,6 +82,10 @@ function TripDetails() {
             <TripOverview trip={trip} members={members} myRole={myRole} onTripChanged={loadTrip} onMembersChanged={loadMembers} />
           )}
 
+          {tab === 'chat' && myMembershipId && <ChatPanel tripId={tripId} members={members} />}
+
+          {tab === 'documents' && <TripDocuments tripId={tripId} canManage={canManage} />}
+
           {tab === 'route' && <RoutePanel tripId={tripId} canManage={canManage} />}
 
           {tab === 'tasks' && myMembershipId && (
@@ -90,7 +96,7 @@ function TripDetails() {
             <ExpensesPanel tripId={tripId} members={members} myMembershipId={myMembershipId} canManage={canManage} />
           )}
 
-          {tab !== 'overview' && !myMembershipId && <p className="text-sm text-slate-500">Loading members…</p>}
+          {!['overview', 'documents'].includes(tab) && !myMembershipId && <p className="text-sm text-slate-500">Loading members…</p>}
         </main>
       </div>
     </div>

@@ -1,7 +1,7 @@
 
 import journiqLogo from '../assets/journiq-logo.jpeg'
 
-function AuthLayout({ title, subtitle, children, footer }) {
+function AuthLayout({ title, subtitle, children, footer, wide }) {
   return (
     <main
       className="relative flex min-h-screen items-center justify-center bg-cover bg-center px-4 py-10"
@@ -14,7 +14,7 @@ function AuthLayout({ title, subtitle, children, footer }) {
       <div className="absolute inset-0 bg-[#071d36]/55" />
 
       {/* Authentication panel */}
-      <section className="relative z-10 w-full max-w-md rounded-2xl border border-white/50 bg-white/90 p-8 shadow-2xl backdrop-blur-md sm:p-10">
+      <section className={`relative z-10 w-full ${wide ? 'max-w-3xl' : 'max-w-md'} rounded-2xl border border-white/50 bg-white/90 p-8 shadow-2xl backdrop-blur-md sm:p-10`}>
 
         <div className="mb-8 text-center">
           <img
