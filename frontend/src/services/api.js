@@ -344,11 +344,23 @@ export const expenseApi = {
       token,
     }),
 
+  get: (token, tripId, expenseId) =>
+    apiRequest(`/api/trips/${tripId}/expenses/${expenseId}`, {
+      token,
+    }),
+
   create: (token, tripId, expense) =>
     apiRequest(`/api/trips/${tripId}/expenses`, {
       method: 'POST',
       token,
       body: expense,
+    }),
+
+  update: (token, tripId, expenseId, changes) =>
+    apiRequest(`/api/trips/${tripId}/expenses/${expenseId}`, {
+      method: 'PATCH',
+      token,
+      body: changes,
     }),
 
   remove: (token, tripId, expenseId) =>
@@ -431,6 +443,20 @@ export const diagramApi = {
 // ---------------------------------------------------------------------
 
 export const adminApi = {
+  users: (token, pagination = {}) => {
+    const query = new URLSearchParams(pagination).toString()
+    return apiRequest(`/api/admin/users${query ? `?${query}` : ''}`, {
+      token,
+    })
+  },
+
+  updateUser: (token, userId, changes) =>
+    apiRequest(`/api/admin/users/${userId}`, {
+      method: 'PATCH',
+      token,
+      body: changes,
+    }),
+
   trips: (token) =>
     apiRequest('/api/admin/trips', {
       token,

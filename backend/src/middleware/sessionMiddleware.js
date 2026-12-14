@@ -31,6 +31,28 @@ export const verifySession = async (req, res, next) => {
     // Create a Supabase client using the authenticated user's token
     req.supabase = createAuthenticatedClient(token);
 
+    const { data: profile, error: profileError } = await req.supabase
+      .from('users')
+      .select('account_status')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (profileError) {
+      console.error('Session profile lookup error:', profileError.message);
+      return res.status(500).json({
+        success: false,
+        message: 'Could not verify the user account status.',
+        data: null
+      });
+    }
+    if (!profile || profile.account_status !== 'active') {
+      return res.status(403).json({
+        success: false,
+        message: 'An active user account is required.',
+        data: null
+      });
+    }
+
     req.user = user;
 
     next();

@@ -10,6 +10,10 @@ test('equal split never loses a cent', () => {
   assert.equal(s.reduce((t, x) => t + x.cents, 0), 10000);
 });
 
+test('equal split rejects duplicate members', () => {
+  assert.throws(() => splitEqually(1000, ['a', 'a']));
+});
+
 test('custom split must add up', () => {
   assert.throws(() => validateCustomSplits(1000, [{ member_id: 'a', cents: 400 }, { member_id: 'b', cents: 500 }]));
   assert.doesNotThrow(() => validateCustomSplits(1000, [{ member_id: 'a', cents: 400 }, { member_id: 'b', cents: 600 }]));

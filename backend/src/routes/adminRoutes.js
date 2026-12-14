@@ -2,6 +2,7 @@ import express from 'express'
 import { verifySession } from '../middleware/sessionMiddleware.js'
 import { requireAdmin } from '../middleware/adminMiddleware.js'
 import {
+  getAdminUsers, updateAdminUser,
   getAdminTrips, getTripReports, reviewTripReport,
   getAdminActivity, getExpenseReview, reviewExpenseFlag, getTaskStats,
 } from '../controllers/adminController.js'
@@ -9,6 +10,8 @@ import {
 const router = express.Router()
 router.use(verifySession, requireAdmin)
 
+router.get('/users', getAdminUsers)
+router.patch('/users/:userId', updateAdminUser)
 router.get('/trips', getAdminTrips)
 router.get('/reports', getTripReports)
 router.patch('/reports/:reportId', reviewTripReport)
