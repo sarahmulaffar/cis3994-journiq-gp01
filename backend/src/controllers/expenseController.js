@@ -399,6 +399,73 @@ export const getBalances = async (req, res) => {
   }
 };
 
+// GET /api/trips/:tripId/settlements/optimal
+export const getOptimalSettlements = async (req, res) => {
+  try {
+    const { tripId } = req.params;
+    const supabase = req.supabase;
+
+    const [membersRes, expensesRes, settlementsRes] = await Promise.all([
+      supabase
+        .from('trip_members')
+        .select('membership_id, left_at, users(full_name)')
+        .eq('trip_id', tripId),
+      supabase
+        .from('expenses')
+        .select('payer_id, amount, expense_splits(member_id, share_amount)')
+        .eq('trip_id', tripId),
+      supabase
+        .from('settlements')
+        .select('*')
+        .eq('trip_id', tripId),
+    ]);
+
+    const failed = membersRes.error || expensesRes.error || settlementsRes.error;
+    if (failed) return sendError(res, 400, failed.message);
+
+    const members = membersRes.data || [];
+    const expenses = expensesRes.data || [];
+    const settlements = settlementsRes.data || [];
+
+    const balances = computeNetBalances({
+      memberIds: members.map((m) => m.membership_id),
+      expenses,
+      settlements,
+    });
+
+    const transfers = minimiseTransfers(balances);
+    const nameOf = Object.fromEntries(
+      members.map((m) => [m.membership_id, m.users?.full_name || 'Member'])
+    );
+
+    const debtorsCount = Object.values(balances).filter((b) => b.net < 0).length;
+    const creditorsCount = Object.values(balances).filter((b) => b.net > 0).length;
+    const unoptimizedCount = debtorsCount * creditorsCount;
+
+    return sendOk(res, 200, 'Optimal debt settlement plan calculated.', {
+      trip_id: tripId,
+      algorithm: 'exact-zero-sum-partitioning',
+      summary: {
+        active_debtors: debtorsCount,
+        active_creditors: creditorsCount,
+        unoptimized_transactions: unoptimizedCount,
+        optimal_transactions: transfers.length,
+        transactions_saved: Math.max(0, unoptimizedCount - transfers.length),
+      },
+      suggested_settlements: transfers.map((t) => ({
+        from: t.from,
+        from_name: nameOf[t.from] || 'Member',
+        to: t.to,
+        to_name: nameOf[t.to] || 'Member',
+        amount: fromCents(t.cents),
+      })),
+    });
+  } catch (err) {
+    console.error('Get optimal settlements error:', err.message);
+    return sendError(res, 500, 'Failed to calculate optimal settlements.');
+  }
+};
+
 // POST /api/trips/:tripId/settlements
 // body: { payee_id, amount } (payer = the caller)
 export const createSettlement = async (req, res) => {
