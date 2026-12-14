@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+﻿import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { chatApi } from '../services/api'
 import usePolling from '../hooks/usePolling'
@@ -37,9 +37,18 @@ function ChatPanel({ tripId, members }) {
     if (!text.trim() || sending) return
     setSending(true)
     try {
-      await chatApi.send(accessToken, tripId, text)
+      const result = await chatApi.send(accessToken, tripId, text)
       setText('')
-      await load()
+      if (result?.data?.message) {
+        setMessages((prev) =>
+          prev.some((m) => m.message_id === result.data.message.message_id)
+            ? prev
+            : [...prev, result.data.message]
+        )
+      } else {
+        await load()
+      }
+      setError('')
     } catch (err) {
       setError(err.message)
     } finally {
@@ -49,6 +58,13 @@ function ChatPanel({ tripId, members }) {
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
+        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Trip Group Chat</span>
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
+          <span className={`h-2 w-2 rounded-full ${live ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+          {live ? 'Live' : 'Syncing'}
+        </span>
+      </div>
       <div className="h-[55vh] space-y-3 overflow-y-auto pr-2">
         {messages.length === 0 && <p className="text-sm text-slate-500">No messages yet. Say hello to your group.</p>}
         {messages.map((m) => {
