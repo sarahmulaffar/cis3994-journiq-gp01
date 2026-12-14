@@ -108,6 +108,7 @@ function Signup() {
 
   return (
     <AuthLayout
+      wide
       title="Welcome to Journiq!"
       subtitle="Enter your details to create your account."
       footer={
@@ -122,7 +123,7 @@ function Signup() {
         </p>
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-3">
+      <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
         {fields.map((field) => {
           const isPassword =
             field.name === 'password' ||
@@ -164,13 +165,13 @@ function Signup() {
         })}
 
         {error && (
-          <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
+          <p role="alert" className="sm:col-span-2 rounded-lg bg-red-50 p-3 text-sm text-red-600">
             {error}
           </p>
         )}
 
         {success && (
-          <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-700">
+          <p role="status" className="sm:col-span-2 rounded-lg bg-green-50 p-3 text-sm text-green-700">
             {success}
           </p>
         )}
@@ -178,7 +179,7 @@ function Signup() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded-lg bg-[#102d4e] py-3 text-sm font-semibold tracking-wide text-white transition hover:bg-[#1b466d] disabled:cursor-not-allowed disabled:opacity-60"
+          className="sm:col-span-2 w-full rounded-lg bg-[#102d4e] py-3 text-sm font-semibold tracking-wide text-white transition hover:bg-[#1b466d] disabled:cursor-not-allowed disabled:opacity-60"
         >
           {loading ? 'Please wait...' : 'Sign Up'}
         </button>

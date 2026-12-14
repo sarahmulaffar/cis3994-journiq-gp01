@@ -596,3 +596,16 @@ export const documentApi = {
       }
     ),
 }
+
+export const chatApi = {
+  list: (token, tripId) => apiRequest(`/api/trips/${tripId}/messages`, { token }),
+  send: (token, tripId, body) =>
+    apiRequest(`/api/trips/${tripId}/messages`, { method: 'POST', token, body: { body } }),
+}
+
+export const meApi = {
+  get: (token) => apiRequest('/api/me', { token }),
+  savePhoto: (token, photo) => apiRequest('/api/me/photo', { method: 'PUT', token, body: { photo } }),
+  addMemory: (token, memory) => apiRequest('/api/me/memories', { method: 'POST', token, body: memory }),
+  removeMemory: (token, id) => apiRequest(`/api/me/memories/${id}`, { method: 'DELETE', token }),
+}

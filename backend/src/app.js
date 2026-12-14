@@ -9,6 +9,8 @@ import diagramRoutes from './routes/diagramRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import stopRoutes from './routes/stopRoutes.js';
 import documentRoutes from './routes/documentRoutes.js';
+import meRoutes from './routes/meRoutes.js';
+import chatRoutes from './routes/chatRoutes.js';
 import { tripInviteRouter, inviteRouter } from './routes/inviteRoutes.js';
 
 const app = express();
@@ -68,6 +70,8 @@ app.use('/api/auth', authRoutes);
 // More specific trip sub-routes must come BEFORE the general /api/trips router
 app.use('/api/trips/:tripId/tasks', taskRoutes);
 app.use('/api/trips/:tripId/documents', documentRoutes);
+app.use('/api/me', meRoutes);
+app.use('/api/trips/:tripId/messages', chatRoutes);
 app.use('/api/trips/:tripId/stops', stopRoutes);
 app.use('/api/trips/:tripId/invites', tripInviteRouter);
 app.use('/api/invites', inviteRouter);
