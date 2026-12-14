@@ -266,7 +266,7 @@ BEGIN
     RAISE EXCEPTION 'At least one user property must be provided';
   END IF;
 
-  IF p_account_status IS NOT NULL AND p_account_status NOT IN ('active', 'suspended') THEN
+  IF p_account_status IS NOT NULL AND p_account_status NOT IN ('active', 'suspended', 'deactivated') THEN
     RAISE EXCEPTION 'Invalid account status';
   END IF;
 
@@ -295,7 +295,7 @@ BEGIN
         AND COALESCE(account_status, 'active') = 'active';
 
     IF v_active_admin_count <= 1 THEN
-      RAISE EXCEPTION 'The last active administrator cannot be demoted or suspended';
+      RAISE EXCEPTION 'The last active administrator cannot be demoted, suspended or deactivated';
     END IF;
   END IF;
 

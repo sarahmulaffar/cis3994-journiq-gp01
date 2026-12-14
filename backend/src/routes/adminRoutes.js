@@ -5,6 +5,7 @@ import {
   getAdminUsers, updateAdminUser,
   getAdminTrips, getTripReports, reviewTripReport,
   getAdminActivity, getExpenseReview, reviewExpenseFlag, getTaskStats,
+  getAnalytics,
 } from '../controllers/adminController.js'
 
 const router = express.Router()
@@ -12,6 +13,7 @@ router.use(verifySession, requireAdmin)
 
 router.get('/users', getAdminUsers)
 router.patch('/users/:userId', updateAdminUser)
+router.get('/analytics', getAnalytics)
 router.get('/trips', getAdminTrips)
 router.get('/reports', getTripReports)
 router.patch('/reports/:reportId', reviewTripReport)

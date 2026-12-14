@@ -2,36 +2,16 @@ import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { tripApi, stopApi, documentApi } from '../services/api'
-import { geocodeAddress, hasMapsKey } from '../services/googleMaps'
-import {
-  DOC_ACCEPT,
-  MAX_DOC_BYTES,
-  fileToBase64,
-  formatFileSize,
-  imageToCoverDataUrl,
-} from '../utils/files'
-import { initials } from '../utils/format'
-import journiqLogo from '../assets/journiq-logo.jpeg'
+import { geocodeAddress, canGeocode } from '../services/googleMaps'
+import { DOC_ACCEPT, MAX_DOC_BYTES, fileToBase64, formatFileSize, imageToCoverDataUrl } from '../utils/files'
+import AuthLayout from '../components/AuthLayout'
 
-// Layout follows the Figma "Create Trip" screen:
-// cover image on top, then Trip Name / Destination / dates on the left and
-// Add places / Add members / Upload Documents on the right.
-// Optional background photo: put your Figma beach image at frontend/public/create-trip-bg.jpg
-const pageStyle = {
-  backgroundImage:
-    "url('/create-trip-bg.jpg'), linear-gradient(to bottom, #8fc4f2 0%, #6aa9e0 35%, #3f86c4 60%, #2c6ea8 80%, #e7d8b8 100%)",
-  backgroundSize: 'cover',
-  backgroundPosition: 'center',
-}
-
-const labelClass =
-  'font-serif text-base font-semibold text-[#0d2a4a]'
-
+const labelClass = 'block text-sm font-medium text-[#29445e]'
 const inputClass =
-  'w-full rounded-lg border border-white/70 bg-white/95 px-3 py-2 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-[#102d4e] focus:ring-2 focus:ring-sky-200'
+  'w-full rounded-lg border border-[#bdcbd7] bg-white/80 px-4 py-3 text-sm outline-none transition focus:border-[#173e62] focus:ring-2 focus:ring-[#173e62]/15'
 
 function CreateTrip() {
-  const { accessToken, user } = useAuth()
+  const { accessToken } = useAuth()
   const navigate = useNavigate()
 
   const coverInputRef = useRef(null)
@@ -49,13 +29,6 @@ function CreateTrip() {
   const [warnings, setWarnings] = useState([])
   const [createdTripId, setCreatedTripId] = useState(null)
   const [isSaving, setIsSaving] = useState(false)
-
-  const displayName =
-    user?.user_metadata?.full_name ||
-    user?.full_name ||
-    user?.name ||
-    user?.email?.split('@')[0] ||
-    ''
 
   const updateList = (setter) => (index, value) =>
     setter((list) =>
@@ -129,7 +102,7 @@ function CreateTrip() {
         payload.cover_image = coverImage
       }
 
-      if (hasMapsKey) {
+      if (canGeocode) {
         try {
           const place = await geocodeAddress(
             destination.trim()
@@ -157,7 +130,7 @@ function CreateTrip() {
       for (const name of places
         .map((p) => p.trim())
         .filter(Boolean)) {
-        if (!hasMapsKey) {
+        if (!canGeocode) {
           problems.push(
             `"${name}" was not added: add a Google Maps key to place stops on the map.`
           )
@@ -229,39 +202,12 @@ function CreateTrip() {
   }
 
   return (
-    <div className="min-h-screen" style={pageStyle}>
-      <header className="flex items-center justify-between bg-[#102d4e]/95 px-5 py-3 shadow-md">
-        <div className="flex items-center gap-3">
-          <img
-            src={journiqLogo}
-            alt="Journiq"
-            className="h-11 w-11 rounded-full bg-white object-contain p-0.5"
-          />
-
-          <h1 className="font-serif text-2xl font-bold text-white">
-            Create Trip
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-4">
-          <Link
-            to="/trips"
-            className="text-sm font-semibold text-sky-100 hover:underline"
-          >
-            ← My trips
-          </Link>
-
-          <Link
-            to="/profile"
-            title={displayName}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-sm font-bold text-[#102d4e]"
-          >
-            {initials(displayName) || '•'}
-          </Link>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-4xl px-5 py-8">
+    <AuthLayout
+      wide
+      title="Create Trip"
+      subtitle="Enter your trip details and invite your group."
+      footer={<Link to="/trips" className="text-sm font-semibold text-[#173e62] hover:underline">Back to my trips</Link>}
+    >
         {createdTripId ? (
           <div className="rounded-2xl bg-white/95 p-6 shadow-lg">
             <h2 className="font-serif text-xl font-semibold text-[#0d2a4a]">
@@ -331,7 +277,7 @@ function CreateTrip() {
               </p>
             </div>
 
-            <div className="mt-8 grid gap-8 rounded-2xl bg-white/25 p-6 backdrop-blur-sm md:grid-cols-2">
+            <div className="mt-6 grid gap-6 md:grid-cols-2">
               <div className="space-y-5">
                 <div>
                   <label
@@ -535,15 +481,14 @@ function CreateTrip() {
               <button
                 type="submit"
                 disabled={isSaving}
-                className="rounded-xl bg-[#102d4e] px-12 py-3 text-sm font-semibold text-white shadow-lg transition hover:bg-[#1b466d] disabled:opacity-60"
+                className="w-full rounded-lg bg-[#102d4e] px-12 py-3 text-sm font-semibold text-white shadow-lg transition hover:bg-[#1b466d] disabled:opacity-60"
               >
                 {isSaving ? 'Creating…' : 'Create'}
               </button>
             </div>
           </form>
         )}
-      </main>
-    </div>
+    </AuthLayout>
   )
 }
 

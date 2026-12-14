@@ -136,6 +136,31 @@ export const authApi = {
       token,
     }),
 
+  forgotPassword: (email) =>
+    apiRequest('/api/auth/forgot-password', {
+      method: 'POST',
+      body: { email },
+    }),
+
+  // accessToken comes from the recovery link in the email
+  resetPassword: (accessToken, password) =>
+    apiRequest('/api/auth/reset-password', {
+      method: 'POST',
+      body: { accessToken, password },
+    }),
+
+  changePassword: (token, currentPassword, newPassword) =>
+    apiRequest('/api/auth/change-password', {
+      method: 'POST',
+      token,
+      body: { currentPassword, newPassword },
+    }),
+
+  tripHistory: (token) =>
+    apiRequest('/api/auth/trip-history', {
+      token,
+    }),
+
   logout: (token) =>
     apiRequest('/api/auth/logout', {
       method: 'POST',
@@ -417,10 +442,48 @@ export const diagramApi = {
       token,
     }),
 
-  activity: (token, tripId) =>
-    apiRequest(`/api/trips/${tripId}/activity`, {
+  activity: (token, tripId, entity = '') =>
+    apiRequest(
+      `/api/trips/${tripId}/activity${entity ? `?entity=${encodeURIComponent(entity)}` : ''}`,
+      { token }
+    ),
+
+  // Trip dates, task deadlines and timed stops, each with an "Add to Google Calendar" link
+  calendarEvents: (token, tripId) =>
+    apiRequest(`/api/trips/${tripId}/calendar-events`, {
       token,
     }),
+
+  // Downloads the .ics file (opens in Google / Apple / Outlook calendar)
+  downloadCalendar: async (token, tripId) => {
+    const url = `${API_URL}/api/trips/${tripId}/calendar.ics`
+    const get = (t) => fetch(url, { headers: { Authorization: `Bearer ${t}` } })
+
+    let response
+    try {
+      response = await get(token)
+      if (response.status === 401) {
+        const fresh = await refreshAccessToken()
+        if (fresh) response = await get(fresh)
+      }
+    } catch {
+      throw new Error(`Cannot reach the Journiq server at ${API_URL}.`)
+    }
+
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}))
+      throw new Error(body.message || 'Could not export the calendar.')
+    }
+
+    const blob = await response.blob()
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = 'journiq-trip.ics'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(link.href)
+  },
 
   flagExpense: (
     token,
@@ -443,8 +506,19 @@ export const diagramApi = {
 // ---------------------------------------------------------------------
 
 export const adminApi = {
-  users: (token, pagination = {}) => {
-    const query = new URLSearchParams(pagination).toString()
+  users: (token, searchOrPagination = '') => {
+    const params = new URLSearchParams()
+    if (typeof searchOrPagination === 'string') {
+      if (searchOrPagination.trim()) {
+        params.set('search', searchOrPagination.trim())
+      }
+    } else {
+      Object.entries(searchOrPagination).forEach(([key, value]) => {
+        params.set(key, value)
+      })
+    }
+
+    const query = params.toString()
     return apiRequest(`/api/admin/users${query ? `?${query}` : ''}`, {
       token,
     })
@@ -455,6 +529,14 @@ export const adminApi = {
       method: 'PATCH',
       token,
       body: changes,
+    }),
+
+  setUserStatus: (token, userId, account_status) =>
+    adminApi.updateUser(token, userId, { account_status }),
+
+  analytics: (token) =>
+    apiRequest('/api/admin/analytics', {
+      token,
     }),
 
   trips: (token) =>
@@ -482,10 +564,11 @@ export const adminApi = {
       },
     }),
 
-  activity: (token, limit = 100) =>
-    apiRequest(`/api/admin/activity?limit=${limit}`, {
-      token,
-    }),
+  activity: (token, limit = 100, entity = '') =>
+    apiRequest(
+      `/api/admin/activity?limit=${limit}${entity ? `&entity=${encodeURIComponent(entity)}` : ''}`,
+      { token }
+    ),
 
   expenses: (token) =>
     apiRequest('/api/admin/expenses', {
@@ -540,4 +623,17 @@ export const documentApi = {
         token,
       }
     ),
+}
+
+export const chatApi = {
+  list: (token, tripId) => apiRequest(`/api/trips/${tripId}/messages`, { token }),
+  send: (token, tripId, body) =>
+    apiRequest(`/api/trips/${tripId}/messages`, { method: 'POST', token, body: { body } }),
+}
+
+export const meApi = {
+  get: (token) => apiRequest('/api/me', { token }),
+  savePhoto: (token, photo) => apiRequest('/api/me/photo', { method: 'PUT', token, body: { photo } }),
+  addMemory: (token, memory) => apiRequest('/api/me/memories', { method: 'POST', token, body: memory }),
+  removeMemory: (token, id) => apiRequest(`/api/me/memories/${id}`, { method: 'DELETE', token }),
 }

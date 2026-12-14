@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { taskApi, diagramApi } from '../services/api'
+import { taskApi } from '../services/api'
+import CalendarSyncModal from './CalendarSyncModal'
 import usePolling from '../hooks/usePolling'
 import useRealtimeRefresh from '../hooks/useRealtimeRefresh'
 import { dateInputToIso, formatDate, toDateInput } from '../utils/format'
@@ -202,6 +203,7 @@ function TasksBoard({
   const [error, setError] = useState('')
   const [modal, setModal] = useState(null)
   const [filter, setFilter] = useState('all')
+  const [calendarOpen, setCalendarOpen] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -378,23 +380,9 @@ function TasksBoard({
             ))}
           </div>
 
-          {/* Calendar sync feature from create-trip-fixes */}
+          {/* Module 03: request calendar sync (.ics export + Add to Google Calendar) */}
           <button
-            onClick={async () => {
-              try {
-                await diagramApi.requestCalendarSync(
-                  accessToken,
-                  tripId,
-                  'ics'
-                )
-
-                window.alert(
-                  'Calendar sync request created. You can use the trip calendar export when it is ready.'
-                )
-              } catch (err) {
-                setError(err.message)
-              }
-            }}
+            onClick={() => setCalendarOpen(true)}
             className="rounded-xl border border-[#102d4e] px-4 py-2.5 text-sm font-semibold text-[#102d4e] hover:bg-slate-50"
           >
             📅 Sync calendar
@@ -534,6 +522,10 @@ function TasksBoard({
           )
         })}
       </div>
+
+      {calendarOpen && (
+        <CalendarSyncModal tripId={tripId} onClose={() => setCalendarOpen(false)} />
+      )}
 
       {modal && (
         <TaskModal

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import OsmEmbed from './OsmEmbed'
 import {
   loadGoogleMaps, hasMapsKey, mapsSearchUrl, mapsKeyProblem, explainMapsError, AUTH_FAILURE_MESSAGE,
 } from '../services/googleMaps'
@@ -87,6 +88,24 @@ function MapView({ lat, lng, title, editable = false, onPick, className = 'h-72'
     markerRef.current.map = mapRef.current
     mapRef.current.panTo({ lat, lng })
   }, [lat, lng, ready, hasCoords])
+
+  if ((!hasMapsKey || error) && hasCoords) {
+    // No Google map available: still show where the destination is (OpenStreetMap)
+    return (
+      <div>
+        <OsmEmbed
+          points={[{ lat, lng }]}
+          className={className}
+          note={error || mapsKeyProblem || 'Showing an OpenStreetMap preview. Add VITE_GOOGLE_MAPS_API_KEY for the interactive Google map.'}
+        />
+        {title && (
+          <a href={mapsSearchUrl(title)} target="_blank" rel="noreferrer" className="mt-2 inline-block text-sm font-semibold text-sky-700 hover:underline">
+            Open “{title}” in Google Maps ↗
+          </a>
+        )}
+      </div>
+    )
+  }
 
   if (!hasMapsKey || error) {
     return (

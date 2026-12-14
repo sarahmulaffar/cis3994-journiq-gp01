@@ -104,10 +104,17 @@ const fake = http.createServer(async (req, res) => {
     return json(200, [{ invite_id: UUID, token: GOOD, role: 'viewer', uses: 0, max_uses: null, revoked: false, expires_at: '2999-01-01T00:00:00Z' }]);
   }
   if (p === '/rest/v1/itinerary_events') {
-    if (req.method === 'GET') return json(200, obj ? { sort_order: 1 } : [{ event_id: UUID, title: 'Ella Rock', lat: 6.8, lng: 81, sort_order: 0 }]);
+    if (req.method === 'GET') {
+      const eventFilter = url.searchParams.get('event_id');
+      if (eventFilter?.startsWith('in.(')) {
+        const ids = eventFilter.slice(4, -1).split(',');
+        return json(200, ids.map((event_id) => ({ event_id })));
+      }
+      return json(200, obj ? { sort_order: 1 } : [{ event_id: UUID, title: 'Ella Rock', lat: 6.8, lng: 81, sort_order: 0 }]);
+    }
     if (req.method === 'POST') return json(201, obj ? { event_id: UUID, ...body } : [{ event_id: UUID, ...body }]);
     if (req.method === 'PATCH') return json(200, obj ? { event_id: UUID } : []);
-    if (req.method === 'DELETE') return json(204, {});
+    if (req.method === 'DELETE') return json(200, obj ? { event_id: UUID } : [{ event_id: UUID }]);
   }
   json(404, { message: 'fake: not handled ' + req.method + ' ' + p });
 });
@@ -135,7 +142,9 @@ r0 = await call('GET', '/api/trips', 'tokenA');
 t('list trips works', r0.status === 200, JSON.stringify(r0));
 
 console.log('JRQ-8 duplicate email + validation');
-let r = await call('POST', '/api/auth/register', null, { fullName: 'Asheni Fernando', email: 'dup@x.lk', password: 'password1' });
+let r = await call('POST', '/api/auth/register', null);
+t('missing registration body -> 400', r.status === 400, JSON.stringify(r));
+r = await call('POST', '/api/auth/register', null, { fullName: 'Asheni Fernando', email: 'dup@x.lk', password: 'password1' });
 t('hidden duplicate (no identities) -> 409', r.status === 409, JSON.stringify(r));
 r = await call('POST', '/api/auth/register', null, { fullName: 'Asheni Fernando', email: 'dup2@x.lk', password: 'password1' });
 t('explicit "already registered" -> 409', r.status === 409, JSON.stringify(r));
@@ -155,6 +164,10 @@ r = await call('PATCH', '/api/auth/profile', 'tokenA', { fullName: "  Asheni   O
 t('valid name saved + cleaned', r.status === 200 && r.data.user.user_metadata.full_name === "Asheni O'Neil-Fernando", JSON.stringify(r));
 r = await call('PATCH', '/api/auth/profile', 'tokenA', { fullName: '<script>' });
 t('symbols rejected -> 400', r.status === 400);
+r = await call('PATCH', '/api/auth/profile', 'tokenA');
+t('missing profile body -> 400', r.status === 400, JSON.stringify(r));
+r = await call('PATCH', '/api/auth/profile', 'tokenA', { fullName: 'A'.repeat(101) });
+t('overlong profile name -> 400', r.status === 400, JSON.stringify(r));
 r = await call('PATCH', '/api/auth/profile', 'tokenA', { fullName: 'Asheni F', is_admin: true });
 t('extra field (is_admin) rejected -> 400', r.status === 400, JSON.stringify(r));
 r = await call('PATCH', '/api/auth/profile', null, { fullName: 'Asheni F' });
@@ -257,12 +270,16 @@ t('delete an expense', r.status === 200, JSON.stringify(r));
 console.log('Admin user management');
 r = await call('GET', '/api/admin/users?limit=10&offset=0', 'tokenA');
 t('admins can list users', r.status === 200 && r.data.users.length === 3, JSON.stringify(r));
+r = await call('GET', '/api/admin/users?search=Other&limit=2&offset=0', 'tokenA');
+t('admin user search and pagination are preserved', r.status === 200 && r.data.users.length === 1 && r.data.users[0].user_id === OTHER_UUID, JSON.stringify(r));
 r = await call('GET', '/api/admin/users', 'tokenV');
 t('non-admin users are denied', r.status === 403, JSON.stringify(r));
 r = await call('PATCH', `/api/admin/users/${OTHER_UUID}`, 'tokenA', { account_status: 'suspended' });
 t('admin can suspend a user', r.status === 200 && r.data.user.account_status === 'suspended', JSON.stringify(r));
 r = await call('PATCH', `/api/admin/users/${VIEWER_UUID}`, 'tokenA', { account_status: 'suspended' });
 t('suspended users cannot use authenticated APIs', r.status === 200 && (await call('GET', '/api/trips', 'tokenV')).status === 403, JSON.stringify(r));
+r = await call('PATCH', `/api/admin/users/${VIEWER_UUID}`, 'tokenA', { account_status: 'deactivated' });
+t('admin can deactivate a user', r.status === 200 && r.data.user.account_status === 'deactivated', JSON.stringify(r));
 r = await call('PATCH', `/api/admin/users/${VIEWER_UUID}`, 'tokenA', { account_status: 'active' });
 t('admin can reactivate a user', r.status === 200 && r.data.user.account_status === 'active', JSON.stringify(r));
 r = await call('PATCH', `/api/admin/users/${ADMIN_UUID}`, 'tokenA', { is_admin: false });

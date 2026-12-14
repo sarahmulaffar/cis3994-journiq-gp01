@@ -204,13 +204,14 @@ These endpoints require an active administrator account:
 
 | Method | Endpoint | Purpose |
 | ------ | -------- | ------- |
-| `GET` | `/api/admin/users?limit=50&offset=0` | List users (limit 1–100) |
+| `GET` | `/api/admin/users?search=<term>&limit=50&offset=0` | List users; pagination is optional (limit 1–100) |
 | `PATCH` | `/api/admin/users/:userId` | Change administrator access and/or account status |
 
 The update body accepts `is_admin` (`true`/`false`) and/or
-`account_status` (`"active"`/`"suspended"`). Administrators cannot change
-their own access or suspend/demote the last active administrator. Suspended
-users receive `403` responses from authenticated API endpoints.
+`account_status` (`"active"`, `"suspended"`, or `"deactivated"`). Administrators
+cannot change their own access or suspend/deactivate/demote the last active
+administrator. Suspended and deactivated users receive `403` responses from
+authenticated API endpoints.
 
 ---
 

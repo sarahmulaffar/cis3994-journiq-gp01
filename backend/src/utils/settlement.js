@@ -65,16 +65,12 @@ export function computeNetBalances({ memberIds, expenses, settlements = [] }) {
   return result;
 }
 
-/**
- * Greedy debt simplification: repeatedly match the biggest debtor with the biggest
- * creditor. Produces at most (members - 1) payments and is exact to the cent.
- */
-export function minimiseTransfers(balances) {
+function greedyMatch(entries) {
   const creditors = [];
   const debtors = [];
-  for (const [id, b] of Object.entries(balances)) {
-    if (b.net > 0) creditors.push({ id, amt: b.net });
-    else if (b.net < 0) debtors.push({ id, amt: -b.net });
+  for (const { id, net } of entries) {
+    if (net > 0) creditors.push({ id, amt: net });
+    else if (net < 0) debtors.push({ id, amt: -net });
   }
   const byAmount = (a, b) => b.amt - a.amt || a.id.localeCompare(b.id);
   const transfers = [];
@@ -91,5 +87,62 @@ export function minimiseTransfers(balances) {
     if (c.amt === 0) creditors.shift();
     if (d.amt === 0) debtors.shift();
   }
+  return transfers;
+}
+
+/**
+ * Optimal debt simplification: finds the maximum number of disjoint zero-sum
+ * subsets (for <= 12 active members) so total transfers are strictly minimal.
+ * Falls back to greedy matching for larger groups.
+ */
+export function minimiseTransfers(balances) {
+  const nonZero = Object.entries(balances)
+    .map(([id, b]) => ({ id, net: b.net }))
+    .filter((x) => x.net !== 0)
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  const n = nonZero.length;
+  if (n === 0) return [];
+  if (n > 12) return greedyMatch(nonZero);
+
+  const totalMasks = 1 << n;
+  const sum = new Int32Array(totalMasks);
+  const dp = new Int8Array(totalMasks);
+  const parent = new Int32Array(totalMasks);
+
+  for (let mask = 1; mask < totalMasks; mask++) {
+    const lsb = mask & -mask;
+    const bit = 31 - Math.clz32(lsb);
+    sum[mask] = sum[mask ^ lsb] + nonZero[bit].net;
+
+    if (sum[mask] === 0) {
+      dp[mask] = 1;
+      parent[mask] = mask;
+      for (let sub = (mask - 1) & mask; sub > 0; sub = (sub - 1) & mask) {
+        if (sum[sub] === 0) {
+          const rest = mask ^ sub;
+          if (dp[rest] > 0 && 1 + dp[rest] > dp[mask]) {
+            dp[mask] = 1 + dp[rest];
+            parent[mask] = sub;
+          }
+        }
+      }
+    }
+  }
+
+  let cur = totalMasks - 1;
+  if (dp[cur] <= 1) return greedyMatch(nonZero);
+
+  const transfers = [];
+  while (cur > 0) {
+    const sub = parent[cur];
+    const group = [];
+    for (let i = 0; i < n; i++) {
+      if (sub & (1 << i)) group.push(nonZero[i]);
+    }
+    transfers.push(...greedyMatch(group));
+    cur ^= sub;
+  }
+
   return transfers;
 }

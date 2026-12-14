@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import OsmEmbed from './OsmEmbed'
 import { loadGoogleMaps, hasMapsKey, explainMapsError, AUTH_FAILURE_MESSAGE } from '../services/googleMaps'
 
 const SRI_LANKA = { lat: 7.8731, lng: 80.7718 }
@@ -84,6 +85,16 @@ function RouteMap({ stops, className = 'h-96' }) {
       map.fitBounds(bounds, 60)
     }
   }, [ready, stops])
+
+  if ((!hasMapsKey || error) && stops.length > 0) {
+    return (
+      <OsmEmbed
+        points={stops}
+        className={className}
+        note={error || 'Showing an OpenStreetMap preview of your stops. Add VITE_GOOGLE_MAPS_API_KEY for numbered pins and the route line.'}
+      />
+    )
+  }
 
   if (!hasMapsKey || error) {
     return (

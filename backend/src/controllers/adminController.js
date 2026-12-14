@@ -2,31 +2,45 @@ import { sendError, sendOk, isUuid } from '../utils/http.js'
 
 export const getAdminUsers = async (req, res) => {
   try {
-    const limit = Number(req.query.limit ?? 50)
+    const paginated = req.query.limit !== undefined || req.query.offset !== undefined
+    const limit = paginated ? Number(req.query.limit ?? 50) : null
     const offset = Number(req.query.offset ?? 0)
-    if (
+    if (paginated && (
       !Number.isInteger(limit) ||
       limit < 1 ||
       limit > 100 ||
       !Number.isSafeInteger(offset) ||
       offset < 0 ||
       offset > Number.MAX_SAFE_INTEGER - limit
-    ) {
+    )) {
       return sendError(res, 400, 'Invalid user list pagination.')
     }
 
-    const { data, error, count } = await req.supabase
+    const { data, error } = await req.supabase
       .from('users')
-      .select('user_id,email,full_name,username,is_admin,account_status,created_at', { count: 'exact' })
+      .select('user_id,email,full_name,username,is_admin,account_status,created_at,trip_members(membership_id,left_at)')
       .order('created_at', { ascending: false })
-      .range(offset, offset + limit - 1)
 
     if (error) return sendError(res, 400, error.message)
+    const term = String(req.query.search || '').trim().toLowerCase()
+    const filtered = (data || [])
+      .map(({ trip_members, ...user }) => ({
+        ...user,
+        account_status: user.account_status || 'active',
+        trip_count: (trip_members || []).filter((member) => !member.left_at).length,
+      }))
+      .filter((user) =>
+        !term ||
+        [user.full_name, user.email, user.username].some((value) =>
+          String(value || '').toLowerCase().includes(term)
+        )
+      )
+
     return sendOk(res, 200, 'Users retrieved successfully.', {
-      users: data || [],
-      total: count || 0,
-      limit,
-      offset,
+      users: paginated ? filtered.slice(offset, offset + limit) : filtered,
+      total: filtered.length,
+      limit: paginated ? limit : filtered.length,
+      offset: paginated ? offset : 0,
     })
   } catch (err) {
     console.error('Admin users error:', err.message)
@@ -50,7 +64,7 @@ export const updateAdminUser = async (req, res) => {
     if (
       (is_admin === undefined && account_status === undefined) ||
       (is_admin !== undefined && typeof is_admin !== 'boolean') ||
-      (account_status !== undefined && !['active', 'suspended'].includes(account_status))
+      (account_status !== undefined && !['active', 'suspended', 'deactivated'].includes(account_status))
     ) {
       return sendError(res, 400, 'Provide a valid is_admin or account_status value.')
     }
@@ -79,6 +93,18 @@ export const updateAdminUser = async (req, res) => {
 
     if (readError) return sendError(res, 400, readError.message)
     if (!user) return sendError(res, 404, 'User not found.')
+    const { error: auditError } = await req.supabase.from('audit_logs').insert({
+      trip_id: null,
+      actor_user_id: req.user.id,
+      entity_type: 'user',
+      entity_id: userId,
+      action: `user_${user.account_status}`,
+      details: {
+        email: user.email,
+        is_admin: user.is_admin,
+      },
+    })
+    if (auditError) console.error('Admin user audit log error:', auditError.message)
     return sendOk(res, 200, 'User updated successfully.', { user })
   } catch (err) {
     console.error('Admin user update error:', err.message)
@@ -147,11 +173,14 @@ export const reviewTripReport = async (req, res) => {
 export const getAdminActivity = async (req, res) => {
   try {
     const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500)
-    const { data, error } = await req.supabase
+    let query = req.supabase
       .from('audit_logs')
       .select('*, trips(title,destination), users!audit_logs_actor_user_id_fkey(full_name,email)')
       .order('created_at', { ascending: false })
       .limit(limit)
+    // ?entity=task  -> task audit logs (Module 03), ?entity=expense, ?entity=trip ...
+    if (typeof req.query.entity === 'string' && req.query.entity) query = query.eq('entity_type', req.query.entity)
+    const { data, error } = await query
     if (error) return sendError(res, 400, error.message)
     return sendOk(res, 200, 'Activity logs retrieved.', { logs: data || [] })
   } catch (err) {
@@ -163,16 +192,36 @@ export const getAdminActivity = async (req, res) => {
 export const getExpenseReview = async (req, res) => {
   try {
     const [summaryRes, flagsRes] = await Promise.all([
-      req.supabase.from('expenses').select('expense_id,trip_id,payer_id,amount,description,category,expense_date').order('expense_date', { ascending: false }),
+      req.supabase.from('expenses').select('expense_id,trip_id,payer_id,amount,description,category,expense_date,trips(title,destination)').order('expense_date', { ascending: false }),
       req.supabase.from('expense_flags').select('*, expenses(expense_id,description,amount,category,trip_id), trips(trip_id,title,destination), users!expense_flags_reporter_id_fkey(full_name,email)').order('created_at', { ascending: false }),
     ])
     if (summaryRes.error) return sendError(res, 400, summaryRes.error.message)
     if (flagsRes.error) return sendError(res, 400, flagsRes.error.message)
 
     const total = (summaryRes.data || []).reduce((sum, e) => sum + Number(e.amount || 0), 0)
+
+    // Platform-wide summaries (Module 04: "Access expense summaries"), in cents to avoid float drift
+    const byTrip = new Map()
+    const byCategory = new Map()
+    for (const e of summaryRes.data || []) {
+      const cents = Math.round(Number(e.amount || 0) * 100)
+      const t = byTrip.get(e.trip_id) || { trip_id: e.trip_id, title: e.trips?.title || 'Trip', destination: e.trips?.destination || '', count: 0, cents: 0 }
+      t.count += 1; t.cents += cents
+      byTrip.set(e.trip_id, t)
+      const cat = e.category || 'other'
+      const c = byCategory.get(cat) || { category: cat, count: 0, cents: 0 }
+      c.count += 1; c.cents += cents
+      byCategory.set(cat, c)
+    }
+    const flagged = new Set((flagsRes.data || []).map((f) => f.expense_id))
+    const toRow = ({ cents, ...rest }) => ({ ...rest, total: cents / 100 })
+
     return sendOk(res, 200, 'Expense review data retrieved.', {
       total_expenses: summaryRes.data?.length || 0,
       total_amount: Number(total.toFixed(2)),
+      flagged_expenses: flagged.size,
+      summary_by_trip: [...byTrip.values()].sort((a, b) => b.cents - a.cents).map(toRow),
+      summary_by_category: [...byCategory.values()].sort((a, b) => b.cents - a.cents).map(toRow),
       expenses: summaryRes.data || [],
       flags: flagsRes.data || [],
     })
@@ -236,5 +285,70 @@ export const getTaskStats = async (req, res) => {
   } catch (err) {
     console.error('Task stats error:', err.message)
     return sendError(res, 500, 'Failed to load task completion rates.')
+  }
+}
+
+// GET /api/admin/analytics -> platform-wide numbers for the Admin Dashboard
+export const getAnalytics = async (req, res) => {
+  try {
+    const [usersRes, tripsRes, tasksRes, expensesRes, reportsRes, flagsRes] = await Promise.all([
+      req.supabase.from('users').select('account_status,created_at'),
+      req.supabase.from('trips').select('start_date,end_date,created_at'),
+      req.supabase.from('tasks').select('status'),
+      req.supabase.from('expenses').select('amount'),
+      req.supabase.from('trip_reports').select('status'),
+      req.supabase.from('expense_flags').select('status'),
+    ])
+    const failed = [usersRes, tripsRes, tasksRes, expensesRes].find((r) => r.error)
+    if (failed) return sendError(res, 400, failed.error.message)
+
+    const users = usersRes.data || []
+    const trips = tripsRes.data || []
+    const tasks = tasksRes.data || []
+    const expenses = expensesRes.data || []
+    const count = (rows, pred) => rows.filter(pred).length
+
+    const today = new Date().toISOString().slice(0, 10)
+    const dayMs = 86400000
+    const since = (days) => Date.now() - days * dayMs
+
+    // New sign-ups for each of the last 14 days
+    const signups = []
+    for (let i = 13; i >= 0; i--) {
+      const day = new Date(Date.now() - i * dayMs).toISOString().slice(0, 10)
+      signups.push({ date: day, count: count(users, (u) => String(u.created_at || '').slice(0, 10) === day) })
+    }
+
+    const spendCents = expenses.reduce((t, e) => t + Math.round(Number(e.amount || 0) * 100), 0)
+
+    return sendOk(res, 200, 'Platform analytics retrieved.', {
+      users: {
+        total: users.length,
+        active: count(users, (u) => (u.account_status || 'active') === 'active'),
+        suspended: count(users, (u) => u.account_status === 'suspended'),
+        deactivated: count(users, (u) => u.account_status === 'deactivated'),
+        new_last_7_days: count(users, (u) => new Date(u.created_at).getTime() >= since(7)),
+        new_last_30_days: count(users, (u) => new Date(u.created_at).getTime() >= since(30)),
+      },
+      trips: {
+        total: trips.length,
+        ongoing: count(trips, (t) => t.start_date && t.start_date <= today && (t.end_date || t.start_date) >= today),
+        upcoming: count(trips, (t) => t.start_date && t.start_date > today),
+        completed: count(trips, (t) => t.start_date && (t.end_date || t.start_date) < today),
+      },
+      tasks: {
+        total: tasks.length,
+        completed: count(tasks, (t) => t.status === 'completed'),
+      },
+      expenses: { total: expenses.length, total_amount: spendCents / 100 },
+      moderation: {
+        pending_trip_reports: count(reportsRes.data || [], (r) => r.status === 'pending'),
+        pending_expense_flags: count(flagsRes.data || [], (f) => f.status === 'pending'),
+      },
+      signups_last_14_days: signups,
+    })
+  } catch (err) {
+    console.error('Analytics error:', err.message)
+    return sendError(res, 500, 'Failed to load platform analytics.')
   }
 }

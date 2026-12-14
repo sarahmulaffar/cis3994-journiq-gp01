@@ -1,7 +1,7 @@
 import express from 'express';
 import {
   getExpenses, getExpense, createExpense, updateExpense, deleteExpense,
-  getBalances, createSettlement, updateSettlement,
+  getBalances, getOptimalSettlements, createSettlement, updateSettlement,
 } from '../controllers/expenseController.js';
 import { verifySession } from '../middleware/sessionMiddleware.js';
 import { requireMember } from '../utils/tripAccess.js';
@@ -20,6 +20,7 @@ router.patch('/expenses/:expenseId', guard, updateExpense);
 router.delete('/expenses/:expenseId', guard, deleteExpense);
 
 router.get('/balances', guard, getBalances);
+router.get('/settlements/optimal', guard, getOptimalSettlements);
 router.post('/settlements', guard, createSettlement);
 router.patch('/settlements/:settlementId', guard, updateSettlement);
 

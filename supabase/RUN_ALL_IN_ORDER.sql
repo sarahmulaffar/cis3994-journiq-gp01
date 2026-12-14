@@ -691,6 +691,144 @@ CREATE POLICY jq_docs_obj_insert ON storage.objects FOR INSERT TO authenticated
 CREATE POLICY jq_docs_obj_delete ON storage.objects FOR DELETE TO authenticated
   USING (bucket_id = 'trip-documents' AND public.jq_can_edit_trip(public.jq_trip_from_path(name)));
 
+
+
+
+
+-- =====================================================================
+-- 20261201_expense_function_fix.sql
+-- =====================================================================
+-- =====================================================================
+
+ALTER TABLE public.expenses
+  ADD COLUMN IF NOT EXISTS category TEXT DEFAULT 'other';
+
+CREATE OR REPLACE FUNCTION public.is_trip_member(p_trip_id UUID)
+RETURNS BOOLEAN LANGUAGE sql SECURITY DEFINER STABLE SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.trip_members
+                 WHERE trip_id = p_trip_id AND user_id = auth.uid() AND left_at IS NULL);
+$$;
+
+-- Remove any old copy with a different signature, then create the current one
+DROP FUNCTION IF EXISTS public.create_expense_with_splits(UUID, UUID, NUMERIC, TEXT, TEXT, TIMESTAMPTZ, JSONB);
+
+CREATE OR REPLACE FUNCTION public.create_expense_with_splits(
+  p_trip_id UUID, p_payer_id UUID, p_amount NUMERIC, p_description TEXT,
+  p_category TEXT, p_expense_date TIMESTAMPTZ, p_splits JSONB)
+RETURNS UUID LANGUAGE plpgsql SECURITY INVOKER SET search_path = public AS $$
+DECLARE v_id UUID; v_sum NUMERIC;
+BEGIN
+  IF NOT public.is_trip_member(p_trip_id) THEN
+    RAISE EXCEPTION 'You are not a member of this trip';
+  END IF;
+  SELECT COALESCE(SUM((s->>'share_amount')::NUMERIC), 0) INTO v_sum
+    FROM jsonb_array_elements(p_splits) s;
+  IF v_sum <> p_amount THEN
+    RAISE EXCEPTION 'Split total (%) does not equal expense amount (%)', v_sum, p_amount;
+  END IF;
+  INSERT INTO public.expenses (trip_id, payer_id, amount, description, category, expense_date)
+  VALUES (p_trip_id, p_payer_id, p_amount, p_description, p_category, COALESCE(p_expense_date, NOW()))
+  RETURNING expense_id INTO v_id;
+  INSERT INTO public.expense_splits (expense_id, member_id, share_amount)
+  SELECT v_id, (s->>'member_id')::UUID, (s->>'share_amount')::NUMERIC
+    FROM jsonb_array_elements(p_splits) s;
+  RETURN v_id;
+END $$;
+
+GRANT EXECUTE ON FUNCTION public.create_expense_with_splits(UUID, UUID, NUMERIC, TEXT, TEXT, TIMESTAMPTZ, JSONB) TO authenticated;
+
+-- Make the API pick the function up straight away
+NOTIFY pgrst, 'reload schema';
+
+
+-- =====================================================================
+-- 20261201_admin_user_management.sql
+-- =====================================================================
+-- =====================================================================
+
+-- Only the account status can be changed by an admin through the API.
+ALTER TABLE public.users
+  ALTER COLUMN account_status SET DEFAULT 'active';
+
+UPDATE public.users SET account_status = 'active' WHERE account_status IS NULL;
+
+DROP POLICY IF EXISTS mod1_admin_users_update ON public.users;
+CREATE POLICY mod1_admin_users_update ON public.users
+  FOR UPDATE TO authenticated
+  USING (public.is_admin_user())
+  WITH CHECK (public.is_admin_user());
+
+-- Admins may write audit rows that are not tied to a trip (user suspended, etc.)
+DROP POLICY IF EXISTS mod1_admin_audit_insert ON public.audit_logs;
+CREATE POLICY mod1_admin_audit_insert ON public.audit_logs
+  FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin_user());
+
+-- Admins can read all reports / flags / audit rows for the dashboard counters
+DROP POLICY IF EXISTS mod1_admin_audit_select ON public.audit_logs;
+CREATE POLICY mod1_admin_audit_select ON public.audit_logs
+  FOR SELECT TO authenticated
+  USING (public.is_admin_user());
+
+NOTIFY pgrst, 'reload schema';
+
+-- Run this whole file once in Supabase > SQL Editor (safe to re-run).
+-- Group chat
+CREATE TABLE IF NOT EXISTS public.trip_messages (
+  message_id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  trip_id UUID NOT NULL REFERENCES public.trips(trip_id) ON DELETE CASCADE,
+  sender_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL CHECK (char_length(btrim(body)) BETWEEN 1 AND 2000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.trip_messages ENABLE ROW LEVEL SECURITY;
+CREATE OR REPLACE FUNCTION public.jq_is_trip_member(p_trip UUID)
+RETURNS BOOLEAN LANGUAGE sql SECURITY DEFINER STABLE SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.trip_members m
+    WHERE m.trip_id = p_trip AND m.user_id = auth.uid() AND m.left_at IS NULL);
+$$;
+DROP POLICY IF EXISTS jq_msg_select ON public.trip_messages;
+DROP POLICY IF EXISTS jq_msg_insert ON public.trip_messages;
+CREATE POLICY jq_msg_select ON public.trip_messages FOR SELECT TO authenticated
+  USING (public.jq_is_trip_member(trip_id));
+CREATE POLICY jq_msg_insert ON public.trip_messages FOR INSERT TO authenticated
+  WITH CHECK (public.jq_is_trip_member(trip_id) AND sender_id = auth.uid());
+-- Admins may read chat of reported trips only
+DO $$ BEGIN
+  IF to_regclass('public.trip_reports') IS NOT NULL AND to_regprocedure('public.is_admin_user()') IS NOT NULL THEN
+    DROP POLICY IF EXISTS jq_msg_admin ON public.trip_messages;
+    CREATE POLICY jq_msg_admin ON public.trip_messages FOR SELECT TO authenticated
+      USING (public.is_admin_user() AND EXISTS
+        (SELECT 1 FROM public.trip_reports r WHERE r.trip_id = trip_messages.trip_id));
+  END IF;
+END $$;
+DO $$ BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE public.trip_messages;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- Profile picture and favourite memories (private to each user)
+CREATE TABLE IF NOT EXISTS public.profile_photos (
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  photo TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS public.memories (
+  memory_id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  note TEXT,
+  photo TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.profile_photos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.memories ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS jq_photo_own ON public.profile_photos;
+DROP POLICY IF EXISTS jq_memory_own ON public.memories;
+CREATE POLICY jq_photo_own ON public.profile_photos FOR ALL TO authenticated
+  USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+CREATE POLICY jq_memory_own ON public.memories FOR ALL TO authenticated
+  USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.trip_messages, public.profile_photos, public.memories TO authenticated;
+NOTIFY pgrst, 'reload schema';
+
 -- ########## 20261214_expense_crud_admin_users.sql ##########
 -- Atomic expense updates and authenticated admin user management.
 
@@ -960,7 +1098,7 @@ BEGIN
     RAISE EXCEPTION 'At least one user property must be provided';
   END IF;
 
-  IF p_account_status IS NOT NULL AND p_account_status NOT IN ('active', 'suspended') THEN
+  IF p_account_status IS NOT NULL AND p_account_status NOT IN ('active', 'suspended', 'deactivated') THEN
     RAISE EXCEPTION 'Invalid account status';
   END IF;
 
@@ -989,7 +1127,7 @@ BEGIN
         AND COALESCE(account_status, 'active') = 'active';
 
     IF v_active_admin_count <= 1 THEN
-      RAISE EXCEPTION 'The last active administrator cannot be demoted or suspended';
+      RAISE EXCEPTION 'The last active administrator cannot be demoted, suspended or deactivated';
     END IF;
   END IF;
 
@@ -1004,4 +1142,3 @@ REVOKE ALL ON FUNCTION public.admin_update_user(UUID, BOOLEAN, TEXT) FROM PUBLIC
 GRANT EXECUTE ON FUNCTION public.admin_update_user(UUID, BOOLEAN, TEXT) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
-

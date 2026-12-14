@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import MapView from './MapView'
-import { geocodeAddress, hasMapsKey } from '../services/googleMaps'
+import { geocodeAddress } from '../services/googleMaps'
 
 const inputClass =
   'w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100'
@@ -62,7 +62,7 @@ function TripForm({ initial = {}, onSubmit, onCancel, submitLabel = 'Save Trip' 
 
     // Destination changed (or never located): try to locate it automatically
     const destinationChanged = form.destination.trim() !== (initial.destination || '')
-    if (hasMapsKey && (form.dest_lat == null || destinationChanged) && !info) {
+    if ((form.dest_lat == null || destinationChanged) && !info) {
       try {
         const place = await geocodeAddress(form.destination.trim())
         payload = { ...payload, dest_lat: place.lat, dest_lng: place.lng, place_id: place.placeId }
@@ -100,7 +100,7 @@ function TripForm({ initial = {}, onSubmit, onCancel, submitLabel = 'Save Trip' 
         <label className="mb-1.5 block text-sm font-medium">Destination</label>
         <div className="flex gap-2">
           <input className={inputClass} value={form.destination} onChange={set('destination')} placeholder="Ella, Sri Lanka" maxLength={160} />
-          {hasMapsKey && (
+          {(
             <button
               type="button"
               onClick={locate}

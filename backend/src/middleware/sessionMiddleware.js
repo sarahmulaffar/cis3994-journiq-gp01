@@ -48,7 +48,9 @@ export const verifySession = async (req, res, next) => {
     if (!profile || profile.account_status !== 'active') {
       return res.status(403).json({
         success: false,
-        message: 'An active user account is required.',
+        message: profile?.account_status
+          ? `This account has been ${profile.account_status}. Contact a Journiq administrator.`
+          : 'An active user account is required.',
         data: null
       });
     }
