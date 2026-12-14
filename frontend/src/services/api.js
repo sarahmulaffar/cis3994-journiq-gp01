@@ -369,11 +369,23 @@ export const expenseApi = {
       token,
     }),
 
+  get: (token, tripId, expenseId) =>
+    apiRequest(`/api/trips/${tripId}/expenses/${expenseId}`, {
+      token,
+    }),
+
   create: (token, tripId, expense) =>
     apiRequest(`/api/trips/${tripId}/expenses`, {
       method: 'POST',
       token,
       body: expense,
+    }),
+
+  update: (token, tripId, expenseId, changes) =>
+    apiRequest(`/api/trips/${tripId}/expenses/${expenseId}`, {
+      method: 'PATCH',
+      token,
+      body: changes,
     }),
 
   remove: (token, tripId, expenseId) =>
@@ -494,17 +506,33 @@ export const diagramApi = {
 // ---------------------------------------------------------------------
 
 export const adminApi = {
-  users: (token, search = '') =>
-    apiRequest(`/api/admin/users${search ? `?search=${encodeURIComponent(search)}` : ''}`, {
-      token,
-    }),
+  users: (token, searchOrPagination = '') => {
+    const params = new URLSearchParams()
+    if (typeof searchOrPagination === 'string') {
+      if (searchOrPagination.trim()) {
+        params.set('search', searchOrPagination.trim())
+      }
+    } else {
+      Object.entries(searchOrPagination).forEach(([key, value]) => {
+        params.set(key, value)
+      })
+    }
 
-  setUserStatus: (token, userId, account_status) =>
+    const query = params.toString()
+    return apiRequest(`/api/admin/users${query ? `?${query}` : ''}`, {
+      token,
+    })
+  },
+
+  updateUser: (token, userId, changes) =>
     apiRequest(`/api/admin/users/${userId}`, {
       method: 'PATCH',
       token,
-      body: { account_status },
+      body: changes,
     }),
+
+  setUserStatus: (token, userId, account_status) =>
+    adminApi.updateUser(token, userId, { account_status }),
 
   analytics: (token) =>
     apiRequest('/api/admin/analytics', {

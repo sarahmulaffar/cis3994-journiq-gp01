@@ -1,6 +1,6 @@
 import express from 'express';
 import {
-  getExpenses, createExpense, deleteExpense,
+  getExpenses, getExpense, createExpense, updateExpense, deleteExpense,
   getBalances, getOptimalSettlements, createSettlement, updateSettlement,
 } from '../controllers/expenseController.js';
 import { verifySession } from '../middleware/sessionMiddleware.js';
@@ -13,7 +13,10 @@ const router = express.Router({ mergeParams: true });
 const guard = [verifySession, requireMember];
 
 router.get('/expenses', guard, getExpenses);
+router.get('/expenses/:expenseId', guard, getExpense);
 router.post('/expenses', guard, createExpense);
+router.put('/expenses/:expenseId', guard, updateExpense);
+router.patch('/expenses/:expenseId', guard, updateExpense);
 router.delete('/expenses/:expenseId', guard, deleteExpense);
 
 router.get('/balances', guard, getBalances);

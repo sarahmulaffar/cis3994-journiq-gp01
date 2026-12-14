@@ -31,23 +31,31 @@ export const verifySession = async (req, res, next) => {
     // Create a Supabase client using the authenticated user's token
     req.supabase = createAuthenticatedClient(token);
 
-    req.user = user;
-
-    // An admin can suspend / deactivate an account: stop that account straight away,
-    // even if it still holds a valid token.
-    const { data: profile } = await req.supabase
+    const { data: profile, error: profileError } = await req.supabase
       .from('users')
       .select('account_status')
       .eq('user_id', user.id)
       .maybeSingle();
 
-    if (profile?.account_status && profile.account_status !== 'active') {
-      return res.status(403).json({
+    if (profileError) {
+      console.error('Session profile lookup error:', profileError.message);
+      return res.status(500).json({
         success: false,
-        message: `This account has been ${profile.account_status}. Contact a Journiq administrator.`,
+        message: 'Could not verify the user account status.',
         data: null
       });
     }
+    if (!profile || profile.account_status !== 'active') {
+      return res.status(403).json({
+        success: false,
+        message: profile?.account_status
+          ? `This account has been ${profile.account_status}. Contact a Journiq administrator.`
+          : 'An active user account is required.',
+        data: null
+      });
+    }
+
+    req.user = user;
 
     next();
 

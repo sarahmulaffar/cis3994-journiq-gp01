@@ -70,6 +70,28 @@ export const getExpenses = async (req, res) => {
   }
 };
 
+// GET /api/trips/:tripId/expenses/:expenseId
+export const getExpense = async (req, res) => {
+  try {
+    const { tripId, expenseId } = req.params;
+    if (!isUuid(expenseId)) return sendError(res, 400, 'Invalid expense id.');
+
+    const { data, error } = await req.supabase
+      .from('expenses')
+      .select('*, expense_splits(*)')
+      .eq('trip_id', tripId)
+      .eq('expense_id', expenseId)
+      .maybeSingle();
+
+    if (error) return sendError(res, 400, error.message);
+    if (!data) return sendError(res, 404, 'Expense not found.');
+    return sendOk(res, 200, 'Expense retrieved successfully.', { expense: data });
+  } catch (err) {
+    console.error('Get expense error:', err.message);
+    return sendError(res, 500, 'Failed to retrieve expense.');
+  }
+};
+
 /**
  * POST /api/trips/:tripId/expenses
  * body: {
@@ -113,6 +135,9 @@ export const createExpense = async (req, res) => {
     }
 
     const totalCents = toCents(numeric);
+    if (totalCents <= 0) {
+      return sendError(res, 400, 'Amount must be at least one cent.');
+    }
 
     if (!CATEGORIES.includes(category)) {
       return sendError(res, 400, 'Invalid expense category.');
@@ -219,11 +244,16 @@ export const createExpense = async (req, res) => {
       return sendError(res, 400, error.message);
     }
 
-    const { data: expense } = await req.supabase
+    const { data: expense, error: readError } = await req.supabase
       .from('expenses')
       .select('*, expense_splits(*)')
       .eq('expense_id', expenseId)
       .single();
+
+    if (readError || !expense) {
+      console.error('Created expense retrieval error:', readError?.message || 'Expense not found.');
+      return sendError(res, 500, 'Expense was created but could not be retrieved.');
+    }
 
     await logAudit(req.supabase, {
       tripId,
@@ -242,6 +272,198 @@ export const createExpense = async (req, res) => {
   } catch (err) {
     console.error('Create expense error:', err.message);
     return sendError(res, 500, 'Failed to log expense.');
+  }
+};
+
+// PUT / PATCH /api/trips/:tripId/expenses/:expenseId
+export const updateExpense = async (req, res) => {
+  try {
+    const { tripId, expenseId } = req.params;
+
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return sendError(res, 400, 'Expense update data is required.');
+    }
+
+    if (!isUuid(expenseId)) {
+      return sendError(res, 400, 'Invalid expense id.');
+    }
+
+    const { data: existing, error: findError } = await req.supabase
+      .from('expenses')
+      .select('expense_id, payer_id, amount, description, category, expense_date, expense_splits(member_id, share_amount)')
+      .eq('expense_id', expenseId)
+      .eq('trip_id', tripId)
+      .maybeSingle();
+
+    if (findError) return sendError(res, 400, findError.message);
+    if (!existing) return sendError(res, 404, 'Expense not found.');
+
+    const isPayer = existing.payer_id === req.membership.membership_id;
+    if (!canManage(req.membership) && !isPayer) {
+      return sendError(
+        res,
+        403,
+        'Only owners, editors or the person who paid can update this expense.'
+      );
+    }
+
+    const {
+      description: rawDescription = existing.description,
+      amount: rawAmount = existing.amount,
+      category = existing.category || 'other',
+      payer_id = existing.payer_id,
+      expense_date,
+      split_type,
+      participants,
+      splits,
+    } = req.body;
+
+    if (typeof rawDescription !== 'string' || !rawDescription.trim()) {
+      return sendError(res, 400, 'Expense description is required.');
+    }
+    if (rawDescription.trim().length > 200) {
+      return sendError(res, 400, 'Description is too long (max 200 characters).');
+    }
+
+    const numeric = Number(rawAmount);
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+      return sendError(res, 400, 'Amount must be greater than zero.');
+    }
+    if (numeric > MAX_AMOUNT) {
+      return sendError(res, 400, 'Amount is too large.');
+    }
+
+    const totalCents = toCents(numeric);
+    if (totalCents <= 0) {
+      return sendError(res, 400, 'Amount must be at least one cent.');
+    }
+    if (!CATEGORIES.includes(category)) {
+      return sendError(res, 400, 'Invalid expense category.');
+    }
+    if (split_type !== undefined && !['equal', 'custom'].includes(split_type)) {
+      return sendError(res, 400, 'Invalid split type.');
+    }
+
+    const active = await getActiveMemberIds(req.supabase, tripId);
+    if (!active.has(payer_id) && payer_id !== existing.payer_id) {
+      return sendError(res, 400, 'Payer must be an active member of this trip.');
+    }
+
+    let date = existing.expense_date;
+    if (expense_date !== undefined) {
+      if (expense_date === null || expense_date === '') {
+        date = null;
+      } else {
+        const parsedDate = new Date(expense_date);
+        if (Number.isNaN(parsedDate.getTime())) {
+          return sendError(res, 400, 'Invalid expense date.');
+        }
+        date = parsedDate.toISOString();
+      }
+    }
+
+    const hasSplitChanges =
+      split_type !== undefined ||
+      participants !== undefined ||
+      splits !== undefined;
+    let shares;
+
+    try {
+      if (!hasSplitChanges) {
+        shares = validateCustomSplits(
+          totalCents,
+          (existing.expense_splits || []).map((share) => ({
+            member_id: share.member_id,
+            cents: toCents(share.share_amount),
+          }))
+        );
+      } else if (split_type === 'custom' || (split_type === undefined && splits !== undefined)) {
+        shares = validateCustomSplits(
+          totalCents,
+          (splits || []).map((share) => ({
+            member_id: share.member_id,
+            cents: toCents(share.amount),
+          }))
+        );
+      } else if (
+        (split_type === undefined || split_type === 'equal') &&
+        Array.isArray(participants) &&
+        participants.length > 0
+      ) {
+        shares = splitEqually(totalCents, participants);
+      } else {
+        return sendError(res, 400, 'Provide participants or custom splits.');
+      }
+    } catch (error) {
+      return sendError(res, 400, error.message);
+    }
+
+    const previousMembers = new Set(
+      (existing.expense_splits || []).map((share) => share.member_id)
+    );
+    if (
+      !shares.every(
+        (share) =>
+          active.has(share.member_id) ||
+          (!hasSplitChanges && previousMembers.has(share.member_id))
+      )
+    ) {
+      return sendError(
+        res,
+        400,
+        'Everyone sharing the expense must be an active member of this trip.'
+      );
+    }
+
+    const { data: updatedId, error } = await req.supabase.rpc(
+      'update_expense_with_splits',
+      {
+        p_expense_id: expenseId,
+        p_trip_id: tripId,
+        p_payer_id: payer_id,
+        p_amount: fromCents(totalCents),
+        p_description: rawDescription.trim(),
+        p_category: category,
+        p_expense_date: date,
+        p_splits: shares
+          .filter((share) => share.cents > 0)
+          .map((share) => ({
+            member_id: share.member_id,
+            share_amount: fromCents(share.cents),
+          })),
+      }
+    );
+
+    if (error) return sendError(res, 400, error.message);
+
+    const { data: expense, error: readError } = await req.supabase
+      .from('expenses')
+      .select('*, expense_splits(*)')
+      .eq('expense_id', updatedId)
+      .single();
+
+    if (readError || !expense) {
+      console.error('Updated expense retrieval error:', readError?.message || 'Expense not found.');
+      return sendError(res, 500, 'Expense was updated but could not be retrieved.');
+    }
+
+    await logAudit(req.supabase, {
+      tripId,
+      actorUserId: req.user.id,
+      entityType: 'expense',
+      entityId: expenseId,
+      action: 'expense_updated',
+      details: {
+        amount: numeric,
+        category,
+        payer_id,
+      },
+    });
+
+    return sendOk(res, 200, 'Expense updated successfully.', { expense });
+  } catch (err) {
+    console.error('Update expense error:', err.message);
+    return sendError(res, 500, 'Failed to update expense.');
   }
 };
 

@@ -1,5 +1,117 @@
 import { sendError, sendOk, isUuid } from '../utils/http.js'
 
+export const getAdminUsers = async (req, res) => {
+  try {
+    const paginated = req.query.limit !== undefined || req.query.offset !== undefined
+    const limit = paginated ? Number(req.query.limit ?? 50) : null
+    const offset = Number(req.query.offset ?? 0)
+    if (paginated && (
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 100 ||
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      offset > Number.MAX_SAFE_INTEGER - limit
+    )) {
+      return sendError(res, 400, 'Invalid user list pagination.')
+    }
+
+    const { data, error } = await req.supabase
+      .from('users')
+      .select('user_id,email,full_name,username,is_admin,account_status,created_at,trip_members(membership_id,left_at)')
+      .order('created_at', { ascending: false })
+
+    if (error) return sendError(res, 400, error.message)
+    const term = String(req.query.search || '').trim().toLowerCase()
+    const filtered = (data || [])
+      .map(({ trip_members, ...user }) => ({
+        ...user,
+        account_status: user.account_status || 'active',
+        trip_count: (trip_members || []).filter((member) => !member.left_at).length,
+      }))
+      .filter((user) =>
+        !term ||
+        [user.full_name, user.email, user.username].some((value) =>
+          String(value || '').toLowerCase().includes(term)
+        )
+      )
+
+    return sendOk(res, 200, 'Users retrieved successfully.', {
+      users: paginated ? filtered.slice(offset, offset + limit) : filtered,
+      total: filtered.length,
+      limit: paginated ? limit : filtered.length,
+      offset: paginated ? offset : 0,
+    })
+  } catch (err) {
+    console.error('Admin users error:', err.message)
+    return sendError(res, 500, 'Failed to load users.')
+  }
+}
+
+export const updateAdminUser = async (req, res) => {
+  try {
+    const { userId } = req.params
+    const body = req.body
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return sendError(res, 400, 'User update data is required.')
+    }
+    const { is_admin, account_status } = body
+
+    if (!isUuid(userId)) return sendError(res, 400, 'Invalid user id.')
+    if (userId === req.user.id) {
+      return sendError(res, 400, 'You cannot change your own administrator account.')
+    }
+    if (
+      (is_admin === undefined && account_status === undefined) ||
+      (is_admin !== undefined && typeof is_admin !== 'boolean') ||
+      (account_status !== undefined && !['active', 'suspended', 'deactivated'].includes(account_status))
+    ) {
+      return sendError(res, 400, 'Provide a valid is_admin or account_status value.')
+    }
+
+    const { data: existingUser, error: findError } = await req.supabase
+      .from('users')
+      .select('user_id')
+      .eq('user_id', userId)
+      .maybeSingle()
+
+    if (findError) return sendError(res, 400, findError.message)
+    if (!existingUser) return sendError(res, 404, 'User not found.')
+
+    const { error } = await req.supabase.rpc('admin_update_user', {
+      p_user_id: userId,
+      p_is_admin: is_admin ?? null,
+      p_account_status: account_status ?? null,
+    })
+    if (error) return sendError(res, 400, error.message)
+
+    const { data: user, error: readError } = await req.supabase
+      .from('users')
+      .select('user_id,email,full_name,username,is_admin,account_status,created_at')
+      .eq('user_id', userId)
+      .maybeSingle()
+
+    if (readError) return sendError(res, 400, readError.message)
+    if (!user) return sendError(res, 404, 'User not found.')
+    const { error: auditError } = await req.supabase.from('audit_logs').insert({
+      trip_id: null,
+      actor_user_id: req.user.id,
+      entity_type: 'user',
+      entity_id: userId,
+      action: `user_${user.account_status}`,
+      details: {
+        email: user.email,
+        is_admin: user.is_admin,
+      },
+    })
+    if (auditError) console.error('Admin user audit log error:', auditError.message)
+    return sendOk(res, 200, 'User updated successfully.', { user })
+  } catch (err) {
+    console.error('Admin user update error:', err.message)
+    return sendError(res, 500, 'Failed to update user.')
+  }
+}
+
 export const getAdminTrips = async (req, res) => {
   try {
     const { data, error } = await req.supabase
@@ -173,73 +285,6 @@ export const getTaskStats = async (req, res) => {
   } catch (err) {
     console.error('Task stats error:', err.message)
     return sendError(res, 500, 'Failed to load task completion rates.')
-  }
-}
-
-// ---------------------------------------------------------------------
-// Module 1 admin use cases: manage users, suspend / deactivate, analytics
-// ---------------------------------------------------------------------
-
-const USER_STATUSES = ['active', 'suspended', 'deactivated']
-
-// GET /api/admin/users?search=
-export const getUsers = async (req, res) => {
-  try {
-    const { data, error } = await req.supabase
-      .from('users')
-      .select('user_id,email,full_name,username,is_admin,account_status,created_at,trip_members(membership_id,left_at)')
-      .order('created_at', { ascending: false })
-    if (error) return sendError(res, 400, error.message)
-
-    const term = String(req.query.search || '').trim().toLowerCase()
-    const users = (data || [])
-      .map(({ trip_members, ...u }) => ({
-        ...u,
-        account_status: u.account_status || 'active',
-        trip_count: (trip_members || []).filter((m) => !m.left_at).length,
-      }))
-      .filter((u) => !term || [u.full_name, u.email, u.username].some((v) => String(v || '').toLowerCase().includes(term)))
-
-    return sendOk(res, 200, 'Users retrieved.', { users })
-  } catch (err) {
-    console.error('Admin users error:', err.message)
-    return sendError(res, 500, 'Failed to load users.')
-  }
-}
-
-// PATCH /api/admin/users/:userId   body: { account_status: 'active'|'suspended'|'deactivated' }
-export const updateUserStatus = async (req, res) => {
-  try {
-    const { userId } = req.params
-    const { account_status } = req.body
-    if (!isUuid(userId)) return sendError(res, 400, 'Invalid user id.')
-    if (!USER_STATUSES.includes(account_status)) return sendError(res, 400, 'Invalid account status.')
-    if (userId === req.user.id) return sendError(res, 400, 'You cannot change your own account status.')
-
-    const { data, error } = await req.supabase
-      .from('users')
-      .update({ account_status })
-      .eq('user_id', userId)
-      .select('user_id,email,full_name,account_status')
-      .maybeSingle()
-    if (error) return sendError(res, 400, error.message)
-    if (!data) {
-      return sendError(res, 404, 'User not found, or the admin update policy is missing. Run 20261201_admin_user_management.sql.')
-    }
-
-    await req.supabase.from('audit_logs').insert({
-      trip_id: null,
-      actor_user_id: req.user.id,
-      entity_type: 'user',
-      entity_id: userId,
-      action: `user_${account_status}`,
-      details: { email: data.email },
-    })
-
-    return sendOk(res, 200, `Account is now ${account_status}.`, { user: data })
-  } catch (err) {
-    console.error('Update user status error:', err.message)
-    return sendError(res, 500, 'Failed to update the account.')
   }
 }
 

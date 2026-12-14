@@ -42,6 +42,11 @@ const fake = http.createServer(async (req, res) => {
     return json(401, { msg: 'Invalid JWT' });
   }
 
+  if (p === '/rest/v1/users') {
+    const userId = url.searchParams.get('user_id')?.replace(/^eq\./, '') || 'u1';
+    return json(200, [{ user_id: userId, account_status: 'active' }]);
+  }
+
   if (p === '/rest/v1/trip_members') {
     if (url.search.includes('user_id=eq.u1')) {
       const row = { membership_id: 'm1', user_id: 'u1', role: 'owner' };

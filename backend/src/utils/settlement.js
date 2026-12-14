@@ -8,7 +8,10 @@ export const fromCents = (c) => c / 100;
  * so the result is deterministic). Sum of shares always equals totalCents.
  */
 export function splitEqually(totalCents, memberIds) {
-  const ids = [...new Set(memberIds)].sort();
+  if (!Array.isArray(memberIds) || new Set(memberIds).size !== memberIds.length) {
+    throw new Error('A member appears more than once in the split.');
+  }
+  const ids = [...memberIds].sort();
   if (ids.length === 0) throw new Error('At least one member must share the expense.');
   const base = Math.floor(totalCents / ids.length);
   const remainder = totalCents - base * ids.length;

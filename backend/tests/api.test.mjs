@@ -1,9 +1,20 @@
 // End-to-end API test against a tiny fake Supabase server (no internet or real keys needed). Run: npm test
 import http from 'node:http';
 const UUID = '11111111-1111-4111-8111-111111111111';
+const OTHER_UUID = '22222222-2222-4222-8222-222222222222';
+const THIRD_UUID = '33333333-3333-4333-8333-333333333333';
+const ADMIN_UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const VIEWER_UUID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const GOOD = 'GOODTOKEN_AAAAAAAAAAAAAAAAAAA';
 const calls = [];
 let lastTripBody = null;
+let lastExpenseRpc = null;
+let fakeExpense = null;
+const fakeUsers = [
+  { user_id: ADMIN_UUID, email: 'a@x.lk', full_name: 'Admin User', is_admin: true, account_status: 'active', created_at: '2026-01-01T00:00:00Z' },
+  { user_id: VIEWER_UUID, email: 'v@x.lk', full_name: 'Viewer User', is_admin: false, account_status: 'active', created_at: '2026-01-02T00:00:00Z' },
+  { user_id: OTHER_UUID, email: 'other@x.lk', full_name: 'Other User', is_admin: false, account_status: 'active', created_at: '2026-01-03T00:00:00Z' },
+];
 
 // ---- a tiny fake Supabase (GoTrue + PostgREST) ----
 const fake = http.createServer(async (req, res) => {
@@ -23,22 +34,64 @@ const fake = http.createServer(async (req, res) => {
     return json(200, user(UUID, body.email));
   }
   if (p === '/auth/v1/token') {
-    if (body.refresh_token === 'good-refresh') return json(200, { access_token: 'newA', refresh_token: 'newR', token_type: 'bearer', expires_in: 3600, expires_at: 9999999999, user: user('u1', 'a@x.lk') });
+    if (body.refresh_token === 'good-refresh') return json(200, { access_token: 'newA', refresh_token: 'newR', token_type: 'bearer', expires_in: 3600, expires_at: 9999999999, user: user(ADMIN_UUID, 'a@x.lk') });
     return json(400, { error: 'invalid_grant', error_description: 'Invalid Refresh Token' });
   }
   if (p === '/auth/v1/user' && req.method === 'GET') {
-    if (bearer === 'tokenA' || bearer === 'newA') return json(200, user('u1', 'a@x.lk'));
-    if (bearer === 'tokenV') return json(200, user('u2', 'v@x.lk'));
+    if (bearer === 'tokenA' || bearer === 'newA') return json(200, user(ADMIN_UUID, 'a@x.lk'));
+    if (bearer === 'tokenV') return json(200, user(VIEWER_UUID, 'v@x.lk'));
     return json(401, { msg: 'invalid JWT' });
   }
-  if (p === '/auth/v1/user' && req.method === 'PUT') return json(200, { ...user('u1', 'a@x.lk'), user_metadata: body.data });
+  if (p === '/auth/v1/user' && req.method === 'PUT') return json(200, { ...user(ADMIN_UUID, 'a@x.lk'), user_metadata: body.data });
   if (p === '/auth/v1/logout') return json(204, {});
-  if (p === '/rest/v1/users') return json(201, []);                         // profile upsert
+  if (p === '/rest/v1/users' && req.method === 'POST') return json(201, []); // profile upsert
+  if (p === '/rest/v1/users' && req.method === 'GET') {
+    const userId = url.searchParams.get('user_id')?.replace(/^eq\./, '');
+    const rows = userId ? fakeUsers.filter((row) => row.user_id === userId) : fakeUsers;
+    return json(200, obj ? rows[0] || null : rows);
+  }
+  if (p === '/rest/v1/rpc/admin_update_user') {
+    const target = fakeUsers.find((row) => row.user_id === body.p_user_id);
+    if (target) {
+      if (body.p_is_admin !== null) target.is_admin = body.p_is_admin;
+      if (body.p_account_status !== null) target.account_status = body.p_account_status;
+    }
+    return json(200, {});
+  }
+  if (p === '/rest/v1/rpc/create_expense_with_splits' || p === '/rest/v1/rpc/update_expense_with_splits') {
+    lastExpenseRpc = { path: p, body };
+    fakeExpense = {
+      expense_id: UUID,
+      trip_id: body.p_trip_id,
+      payer_id: body.p_payer_id,
+      amount: body.p_amount,
+      description: body.p_description,
+      category: body.p_category,
+      expense_date: body.p_expense_date,
+      expense_splits: body.p_splits.map((split, index) => ({ split_id: `split-${index}`, ...split })),
+    };
+    return json(200, UUID);
+  }
+  if (p === '/rest/v1/audit_logs' && req.method === 'POST') return json(201, []);
+  if (p === '/rest/v1/expenses') {
+    if (req.method === 'GET') {
+      const rows = fakeExpense && url.searchParams.has('expense_id') ? [fakeExpense] : fakeExpense ? [fakeExpense] : [];
+      return json(200, obj ? rows[0] || null : rows);
+    }
+    if (req.method === 'DELETE') return json(204, {});
+  }
   if (p === '/rest/v1/trips' && req.method === 'POST') { lastTripBody = body; return json(201, obj ? { trip_id: UUID, ...body } : [{ trip_id: UUID, ...body }]); }
   if (p === '/rest/v1/trips' && req.method === 'GET') return json(200, [{ trip_id: UUID, title: 'Ella' }]);
   if (p === '/rest/v1/trip_members' && req.method === 'POST') return json(201, obj ? { membership_id: UUID, ...body } : [{ membership_id: UUID, ...body }]);
   if (p === '/rest/v1/trip_members') {
-    const role = url.search.includes('user_id=eq.u2') ? 'viewer' : 'owner';
+    if (!url.search.includes('user_id=eq.')) {
+      return json(200, [
+        { membership_id: UUID },
+        { membership_id: OTHER_UUID },
+        { membership_id: THIRD_UUID },
+      ]);
+    }
+    const role = url.search.includes(`user_id=eq.${VIEWER_UUID}`) ? 'viewer' : 'owner';
     const row = { membership_id: UUID, user_id: 'x', role };
     return json(200, obj ? row : [row]);
   }
@@ -51,10 +104,17 @@ const fake = http.createServer(async (req, res) => {
     return json(200, [{ invite_id: UUID, token: GOOD, role: 'viewer', uses: 0, max_uses: null, revoked: false, expires_at: '2999-01-01T00:00:00Z' }]);
   }
   if (p === '/rest/v1/itinerary_events') {
-    if (req.method === 'GET') return json(200, obj ? { sort_order: 1 } : [{ event_id: UUID, title: 'Ella Rock', lat: 6.8, lng: 81, sort_order: 0 }]);
+    if (req.method === 'GET') {
+      const eventFilter = url.searchParams.get('event_id');
+      if (eventFilter?.startsWith('in.(')) {
+        const ids = eventFilter.slice(4, -1).split(',');
+        return json(200, ids.map((event_id) => ({ event_id })));
+      }
+      return json(200, obj ? { sort_order: 1 } : [{ event_id: UUID, title: 'Ella Rock', lat: 6.8, lng: 81, sort_order: 0 }]);
+    }
     if (req.method === 'POST') return json(201, obj ? { event_id: UUID, ...body } : [{ event_id: UUID, ...body }]);
     if (req.method === 'PATCH') return json(200, obj ? { event_id: UUID } : []);
-    if (req.method === 'DELETE') return json(204, {});
+    if (req.method === 'DELETE') return json(200, obj ? { event_id: UUID } : [{ event_id: UUID }]);
   }
   json(404, { message: 'fake: not handled ' + req.method + ' ' + p });
 });
@@ -171,6 +231,59 @@ r = await call('PUT', `/api/trips/${UUID}/stops`, 'tokenA', { order: [UUID, UUID
 t('duplicate ids in reorder -> 400', r.status === 400);
 r = await call('DELETE', `/api/trips/${UUID}/stops/${UUID}`, 'tokenA');
 t('owner removes stop', r.status === 200);
+
+console.log('Expense CRUD and multi-member splits');
+r = await call('POST', `/api/trips/${UUID}/expenses`, 'tokenA', {
+  description: 'Group snacks',
+  amount: 10,
+  participants: [UUID, OTHER_UUID, THIRD_UUID],
+});
+t('equal split creates shares for multiple members without losing cents', r.status === 201 && r.data.expense.expense_splits.length === 3 && r.data.expense.expense_splits.reduce((sum, split) => sum + split.share_amount, 0) === 10, JSON.stringify(r));
+r = await call('POST', `/api/trips/${UUID}/expenses`, 'tokenA', {
+  description: 'Shared meal',
+  amount: 30,
+  split_type: 'custom',
+  splits: [{ member_id: UUID, amount: 30 }],
+});
+t('create expense stores custom member splits', r.status === 201 && lastExpenseRpc.path.endsWith('create_expense_with_splits') && r.data.expense.expense_splits.length === 1, JSON.stringify(r));
+r = await call('POST', `/api/trips/${UUID}/expenses`, 'tokenA', {
+  description: 'Duplicate share',
+  amount: 30,
+  participants: [UUID, UUID],
+});
+t('duplicate equal-split members are rejected', r.status === 400, JSON.stringify(r));
+r = await call('GET', `/api/trips/${UUID}/expenses/${UUID}`, 'tokenA');
+t('read a single expense', r.status === 200 && r.data.expense.expense_id === UUID, JSON.stringify(r));
+r = await call('PATCH', `/api/trips/${UUID}/expenses/${UUID}`, 'tokenA', {
+  amount: 40,
+  participants: [UUID],
+});
+t('update amount and atomically replace splits', r.status === 200 && lastExpenseRpc.path.endsWith('update_expense_with_splits') && lastExpenseRpc.body.p_amount === 40, JSON.stringify(r));
+r = await call('PATCH', `/api/trips/${UUID}/expenses/${UUID}`, 'tokenA', {
+  amount: 50,
+  splits: [{ member_id: UUID, amount: 20 }],
+});
+t('mismatched split totals are rejected', r.status === 400, JSON.stringify(r));
+r = await call('DELETE', `/api/trips/${UUID}/expenses/${UUID}`, 'tokenA');
+t('delete an expense', r.status === 200, JSON.stringify(r));
+
+console.log('Admin user management');
+r = await call('GET', '/api/admin/users?limit=10&offset=0', 'tokenA');
+t('admins can list users', r.status === 200 && r.data.users.length === 3, JSON.stringify(r));
+r = await call('GET', '/api/admin/users?search=Other&limit=2&offset=0', 'tokenA');
+t('admin user search and pagination are preserved', r.status === 200 && r.data.users.length === 1 && r.data.users[0].user_id === OTHER_UUID, JSON.stringify(r));
+r = await call('GET', '/api/admin/users', 'tokenV');
+t('non-admin users are denied', r.status === 403, JSON.stringify(r));
+r = await call('PATCH', `/api/admin/users/${OTHER_UUID}`, 'tokenA', { account_status: 'suspended' });
+t('admin can suspend a user', r.status === 200 && r.data.user.account_status === 'suspended', JSON.stringify(r));
+r = await call('PATCH', `/api/admin/users/${VIEWER_UUID}`, 'tokenA', { account_status: 'suspended' });
+t('suspended users cannot use authenticated APIs', r.status === 200 && (await call('GET', '/api/trips', 'tokenV')).status === 403, JSON.stringify(r));
+r = await call('PATCH', `/api/admin/users/${VIEWER_UUID}`, 'tokenA', { account_status: 'deactivated' });
+t('admin can deactivate a user', r.status === 200 && r.data.user.account_status === 'deactivated', JSON.stringify(r));
+r = await call('PATCH', `/api/admin/users/${VIEWER_UUID}`, 'tokenA', { account_status: 'active' });
+t('admin can reactivate a user', r.status === 200 && r.data.user.account_status === 'active', JSON.stringify(r));
+r = await call('PATCH', `/api/admin/users/${ADMIN_UUID}`, 'tokenA', { is_admin: false });
+t('admin cannot alter their own access', r.status === 400, JSON.stringify(r));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 api.close(); fake.close();

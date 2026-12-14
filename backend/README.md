@@ -163,6 +163,56 @@ defaults to `private`. The creator is added to the trip as its owner.
 On success, the endpoint responds with status `201` and returns the created
 trip and owner membership in `data.trip` and `data.membership`.
 
+## Expense APIs
+
+Apply `supabase/migrations/20261214_expense_crud_admin_users.sql` in the
+Supabase SQL Editor before using the expense update and admin user-management
+endpoints. The migration is also included in `supabase/RUN_ALL_IN_ORDER.sql`.
+
+All expense endpoints require a bearer access token and active trip membership:
+
+| Method | Endpoint | Purpose |
+| ------ | -------- | ------- |
+| `GET` | `/api/trips/:tripId/expenses` | List expenses and member splits |
+| `GET` | `/api/trips/:tripId/expenses/:expenseId` | Read one expense |
+| `POST` | `/api/trips/:tripId/expenses` | Create an expense |
+| `PUT` / `PATCH` | `/api/trips/:tripId/expenses/:expenseId` | Update expense fields and/or splits |
+| `DELETE` | `/api/trips/:tripId/expenses/:expenseId` | Delete an expense |
+
+Create expenses with an equal split:
+
+```json
+{
+  "description": "Shared meal",
+  "amount": 45.5,
+  "category": "food",
+  "split_type": "equal",
+  "participants": ["<trip membership id>", "<trip membership id>"]
+}
+```
+
+For custom splits, set `"split_type": "custom"` and send
+`"splits": [{"member_id": "<trip membership id>", "amount": 20.5}]`.
+Split amounts must add up to the expense total. Updates are partial: omitted
+fields and splits are retained; changing the total without new splits requires
+the existing splits to still add up. Owners, editors, and the payer can update
+or delete an expense.
+
+## Admin User APIs
+
+These endpoints require an active administrator account:
+
+| Method | Endpoint | Purpose |
+| ------ | -------- | ------- |
+| `GET` | `/api/admin/users?search=<term>&limit=50&offset=0` | List users; pagination is optional (limit 1–100) |
+| `PATCH` | `/api/admin/users/:userId` | Change administrator access and/or account status |
+
+The update body accepts `is_admin` (`true`/`false`) and/or
+`account_status` (`"active"`, `"suspended"`, or `"deactivated"`). Administrators
+cannot change their own access or suspend/deactivate/demote the last active
+administrator. Suspended and deactivated users receive `403` responses from
+authenticated API endpoints.
+
 ---
 
 **Setup complete!** You are ready to work on the Journiq backend locally.
