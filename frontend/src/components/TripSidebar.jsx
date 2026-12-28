@@ -8,6 +8,7 @@ const TABS = [
   { id: 'expenses', label: 'Expenses', icon: '💸' },
   { id: 'chat', label: 'Chat', icon: '💬' },
   { id: 'documents', label: 'Documents', icon: '📄' },
+  { id: 'media', label: 'Media', icon: '🖼️' },
 ]
 
 // Left navigation for the trip workspace (collapses into a top bar on mobile)

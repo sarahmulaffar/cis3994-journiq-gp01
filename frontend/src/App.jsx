@@ -9,6 +9,7 @@ import Trips from './pages/Trips'
 import CreateTrip from './pages/CreateTrip'
 import TripDetails from './pages/TripDetails'
 import JoinTrip from './pages/JoinTrip'
+import Settings from './pages/Settings'
 import Profile from './pages/Profile'
 import Admin from './pages/Admin'
 
@@ -34,6 +35,7 @@ function App() {
             <Route path="/trips/:tripId" element={<TripDetails />} />
             <Route path="/join/:token" element={<JoinTrip />} />
             <Route path="/profile" element={<Profile />} />
+            <Route path="/settings" element={<Settings />} />
             <Route path="/admin" element={<Admin />} />
           </Route>
 

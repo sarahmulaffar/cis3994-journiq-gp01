@@ -506,6 +506,8 @@ export const diagramApi = {
 // ---------------------------------------------------------------------
 
 export const adminApi = {
+  usage: (token) => apiRequest('/api/admin/usage', { token }),
+  health: (token) => apiRequest('/api/admin/health', { token }),
   users: (token, searchOrPagination = '') => {
     const params = new URLSearchParams()
     if (typeof searchOrPagination === 'string') {
@@ -601,8 +603,8 @@ export const adminApi = {
 // ---------------------------------------------------------------------
 
 export const documentApi = {
-  list: (token, tripId) =>
-    apiRequest(`/api/trips/${tripId}/documents`, {
+  list: (token, tripId, kind = 'document') =>
+    apiRequest(`/api/trips/${tripId}/documents?kind=${kind}`, {
       token,
     }),
 
@@ -632,8 +634,17 @@ export const chatApi = {
 }
 
 export const meApi = {
+  getSettings: (token) => apiRequest('/api/me/settings', { token }),
+  saveSettings: (token, settings) => apiRequest('/api/me/settings', { method: 'PUT', token, body: settings }),
+  saveDetails: (token, details) => apiRequest('/api/me/details', { method: 'PUT', token, body: details }),
   get: (token) => apiRequest('/api/me', { token }),
   savePhoto: (token, photo) => apiRequest('/api/me/photo', { method: 'PUT', token, body: { photo } }),
   addMemory: (token, memory) => apiRequest('/api/me/memories', { method: 'POST', token, body: memory }),
   removeMemory: (token, id) => apiRequest(`/api/me/memories/${id}`, { method: 'DELETE', token }),
+}
+
+export const notificationApi = {
+  list: (token) => apiRequest('/api/notifications', { token }),
+  readAll: (token) => apiRequest('/api/notifications/read-all', { method: 'POST', token }),
+  read: (token, id) => apiRequest(`/api/notifications/${id}/read`, { method: 'POST', token }),
 }

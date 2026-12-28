@@ -1,3 +1,4 @@
+import AdminUsage from '../components/AdminUsage'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
@@ -103,6 +104,8 @@ function Admin() {
         <div className="space-y-6 p-5 md:p-10">
           {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
           {loading && <p className="text-sm text-slate-500">Loading admin data…</p>}
+
+          <AdminUsage />
 
           <section className="grid gap-4 sm:grid-cols-4">
             {[

@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import { tripApi, stopApi, documentApi } from '../services/api'
 import { geocodeAddress, canGeocode } from '../services/googleMaps'
 import { DOC_ACCEPT, MAX_DOC_BYTES, fileToBase64, formatFileSize, imageToCoverDataUrl } from '../utils/files'
-import AuthLayout from '../components/AuthLayout'
+import AppShell from '../components/AppShell'
 
 const labelClass = 'block text-sm font-medium text-[#29445e]'
 const inputClass =
@@ -202,12 +202,9 @@ function CreateTrip() {
   }
 
   return (
-    <AuthLayout
-      wide
-      title="Create Trip"
-      subtitle="Enter your trip details and invite your group."
-      footer={<Link to="/trips" className="text-sm font-semibold text-[#173e62] hover:underline">Back to my trips</Link>}
-    >
+    <AppShell title="Plan Your Next Adventure" subtitle="Create your trip and plan it with your group, all in one place.">
+      <div className="rounded-2xl bg-white p-6 shadow-lg shadow-blue-900/5">
+        <h2 className="mb-5 text-2xl font-bold">✈️ Create a New Trip</h2>
         {createdTripId ? (
           <div className="rounded-2xl bg-white/95 p-6 shadow-lg">
             <h2 className="font-serif text-xl font-semibold text-[#0d2a4a]">
@@ -242,7 +239,7 @@ function CreateTrip() {
               </div>
             )}
 
-            <div className="flex flex-col items-center">
+            <div className="flex flex-col items-center rounded-2xl bg-gradient-to-br from-blue-50 to-emerald-50 p-4">
               <button
                 type="button"
                 onClick={() =>
@@ -255,10 +252,10 @@ function CreateTrip() {
                   <img
                     src={coverImage}
                     alt="Trip cover"
-                    className="h-36 w-56 rounded-md object-cover"
+                    className="h-48 w-72 max-w-full rounded-md object-cover"
                   />
                 ) : (
-                  <span className="flex h-36 w-56 items-center justify-center rounded-md border border-slate-500 text-6xl font-light text-black">
+                  <span className="flex h-48 w-72 max-w-full items-center justify-center rounded-md border border-slate-500 text-6xl font-light text-black">
                     +
                   </span>
                 )}
@@ -284,7 +281,7 @@ function CreateTrip() {
                     className={labelClass}
                     htmlFor="trip-name"
                   >
-                    Trip Name:
+                    Trip Name
                   </label>
 
                   <input
@@ -304,7 +301,7 @@ function CreateTrip() {
                     className={labelClass}
                     htmlFor="trip-destination"
                   >
-                    Destination:
+                    Destination
                   </label>
 
                   <input
@@ -324,7 +321,7 @@ function CreateTrip() {
                     className={labelClass}
                     htmlFor="trip-start"
                   >
-                    Trip start date:
+                    Trip start date
                   </label>
 
                   <input
@@ -343,7 +340,7 @@ function CreateTrip() {
                     className={labelClass}
                     htmlFor="trip-end"
                   >
-                    Trip end date:
+                    Trip end date
                   </label>
 
                   <input
@@ -362,7 +359,7 @@ function CreateTrip() {
               <div className="space-y-5">
                 <div>
                   <p className={labelClass}>
-                    Add places:
+                    Add places
                   </p>
 
                   <div className="mt-1 space-y-2">
@@ -393,7 +390,7 @@ function CreateTrip() {
 
                 <div>
                   <p className={labelClass}>
-                    Add members:
+                    Add members
                   </p>
 
                   <div className="mt-1 space-y-2">
@@ -424,7 +421,7 @@ function CreateTrip() {
 
                 <div>
                   <p className={labelClass}>
-                    Upload Documents:
+                    Upload Documents
                   </p>
 
                   <button
@@ -477,18 +474,20 @@ function CreateTrip() {
               </div>
             </div>
 
-            <div className="mt-8 flex justify-center">
+            <div className="mt-8 flex gap-3">
+              <Link to="/trips" className="rounded-xl border border-[#bdcbd7] px-6 py-3 text-sm font-semibold">Cancel</Link>
               <button
                 type="submit"
                 disabled={isSaving}
                 className="w-full rounded-lg bg-[#102d4e] px-12 py-3 text-sm font-semibold text-white shadow-lg transition hover:bg-[#1b466d] disabled:opacity-60"
               >
-                {isSaving ? 'Creating…' : 'Create'}
+                {isSaving ? 'Creating…' : 'Create Trip'}
               </button>
             </div>
           </form>
         )}
-    </AuthLayout>
+      </div>
+    </AppShell>
   )
 }
 

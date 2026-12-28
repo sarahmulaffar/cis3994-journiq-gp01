@@ -11,7 +11,7 @@ import ChatPanel from '../components/ChatPanel'
 import TripDocuments from '../components/TripDocuments'
 import RoutePanel from '../components/RoutePanel'
 
-const TITLES = { overview: 'Trip overview', route: 'Route & map pins', tasks: 'Task board', expenses: 'Expenses & settlement', chat: 'Group chat', documents: 'Documents' }
+const TITLES = { overview: 'Trip overview', route: 'Route & map pins', tasks: 'Task board', expenses: 'Expenses & settlement', chat: 'Group chat', documents: 'Documents', media: 'Media' }
 
 function TripDetails() {
   const { tripId } = useParams()
@@ -84,6 +84,8 @@ function TripDetails() {
 
           {tab === 'chat' && myMembershipId && <ChatPanel tripId={tripId} members={members} />}
 
+          {tab === 'media' && <TripDocuments tripId={tripId} canManage={canManage} kind="media" />}
+
           {tab === 'documents' && <TripDocuments tripId={tripId} canManage={canManage} />}
 
           {tab === 'route' && <RoutePanel tripId={tripId} canManage={canManage} />}
@@ -96,7 +98,7 @@ function TripDetails() {
             <ExpensesPanel tripId={tripId} members={members} myMembershipId={myMembershipId} canManage={canManage} />
           )}
 
-          {!['overview', 'documents'].includes(tab) && !myMembershipId && <p className="text-sm text-slate-500">Loading members…</p>}
+          {!['overview', 'documents', 'media'].includes(tab) && !myMembershipId && <p className="text-sm text-slate-500">Loading members…</p>}
         </main>
       </div>
     </div>
