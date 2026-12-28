@@ -8,7 +8,7 @@ const MAX_BYTES = 5 * 1024 * 1024; // 5 MB per file
 const ALLOWED = new Set([
   'application/pdf',
   'image/png', 'image/jpeg', 'image/webp', 'image/gif',
-  'text/plain',
+  'text/plain', 'video/mp4', 'video/webm',
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.ms-excel',
@@ -20,6 +20,9 @@ const safeName = (name) =>
 
 const explain = (e) => {
   const m = (e?.message || '').toLowerCase();
+  if (e?.code === '42703' || m.includes('column') && m.includes('kind')) {
+    return 'The documents table needs updating. Ask the DBA to run 20261227_media_notifications_settings.sql.';
+  }
   if (e?.code === '42P01' || e?.code === 'PGRST205' || m.includes('trip_documents')) {
     return 'The documents table is missing. Ask the DBA to run 20261130_fix_profile_and_create_trip.sql.';
   }
@@ -37,8 +40,9 @@ export const getDocuments = async (req, res) => {
   try {
     const { data, error } = await req.supabase
       .from('trip_documents')
-      .select('document_id, file_name, file_type, file_size, storage_path, created_at, users:uploaded_by(full_name)')
+      .select('document_id, file_name, file_type, file_size, storage_path, created_at, kind, users:uploaded_by(full_name)')
       .eq('trip_id', req.params.tripId)
+      .eq('kind', req.query.kind === 'media' ? 'media' : 'document')
       .order('created_at', { ascending: false });
     if (error) return sendError(res, 400, explain(error) || error.message);
 
@@ -59,6 +63,8 @@ export const uploadDocument = async (req, res) => {
   try {
     if (!canManage(req.membership)) return sendError(res, 403, 'Only trip owners and editors can upload documents.');
     const { fileName, fileType, data } = req.body || {};
+    const kind = req.body?.kind === 'media' ? 'media' : 'document';
+    if (kind === 'media' && !/^(image|video)\//.test(fileType)) return sendError(res, 400, 'Media must be a photo or a video.');
 
     if (typeof fileName !== 'string' || !fileName.trim()) return sendError(res, 400, 'A file name is required.');
     if (!ALLOWED.has(fileType)) return sendError(res, 400, 'Unsupported file type. Use PDF, image, text, Word or Excel files.');
@@ -87,6 +93,7 @@ export const uploadDocument = async (req, res) => {
         file_type: fileType,
         file_size: buffer.length,
         storage_path: path,
+        kind,
       })
       .select('document_id, file_name, file_type, file_size, created_at')
       .single();

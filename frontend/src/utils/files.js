@@ -33,4 +33,4 @@ export async function imageToCoverDataUrl(file, maxWidth = 900, quality = 0.8) {
 }
 
 export const formatFileSize = (bytes) =>
-  bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
+  bytes === 0 ? '0 KB' : bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`

@@ -7,12 +7,15 @@ import {
   getAdminActivity, getExpenseReview, reviewExpenseFlag, getTaskStats,
   getAnalytics,
 } from '../controllers/adminController.js'
+import { getUsage, getHealth } from '../controllers/adminUsageController.js'
 
 const router = express.Router()
 router.use(verifySession, requireAdmin)
 
 router.get('/users', getAdminUsers)
 router.patch('/users/:userId', updateAdminUser)
+router.get('/usage', getUsage)
+router.get('/health', getHealth)
 router.get('/analytics', getAnalytics)
 router.get('/trips', getAdminTrips)
 router.get('/reports', getTripReports)

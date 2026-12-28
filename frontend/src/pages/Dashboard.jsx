@@ -1,3 +1,5 @@
+import useProfilePhoto from '../hooks/useProfilePhoto'
+import NotificationBell from '../components/NotificationBell'
 import { useEffect, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { tripApi } from '../services/api'
@@ -58,6 +60,7 @@ function Dashboard() {
     navigate('/trips')
   }
 
+  const photo = useProfilePhoto()
   const displayName =
     user?.user_metadata?.full_name ||
     user?.full_name ||
@@ -115,6 +118,13 @@ function Dashboard() {
             👤 My Profile
           </button>
 
+          <button
+            onClick={() => navigate('/settings')}
+            className="mt-3 w-full rounded-xl border border-white/30 px-5 py-3 text-left font-medium text-white transition hover:bg-white/10"
+          >
+            ⚙ Settings
+          </button>
+
           {user?.is_admin && (
             <button
               onClick={() => navigate('/admin')}
@@ -141,6 +151,8 @@ function Dashboard() {
             </p>
           </div>
 
+          <NotificationBell />
+
           <button
             onClick={handleLogout}
             className="rounded-lg bg-[#102d4e] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1b466d] md:hidden"
@@ -148,10 +160,19 @@ function Dashboard() {
             Log Out
           </button>
 
-          <div className="hidden h-11 w-11 items-center justify-center rounded-full bg-sky-100 font-semibold text-[#173e62] md:flex">
-            {displayName.charAt(0).toUpperCase()}
+          <div className="hidden h-11 w-11 items-center justify-center overflow-hidden rounded-full bg-sky-100 font-semibold text-[#173e62] md:flex">
+            {photo
+              ? <img src={photo} alt="Your profile" className="h-11 w-11 rounded-full object-cover" />
+              : displayName.charAt(0).toUpperCase()}
           </div>
         </header>
+
+        {/* Navigation for small screens, where the sidebar is hidden */}
+        <nav aria-label="Main" className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-6 py-3 md:hidden">
+          {[['/trips', '✈ My Trips'], ['/profile', '👤 My Profile'], ['/settings', '⚙ Settings'], ...(user?.is_admin ? [['/admin', '🛡 Admin']] : [])].map(([to, label]) => (
+            <button key={to} type="button" onClick={() => navigate(to)} className="shrink-0 rounded-full bg-sky-50 px-4 py-2 text-sm font-semibold text-[#173653]">{label}</button>
+          ))}
+        </nav>
 
         <div className="p-5 md:p-10">
 
